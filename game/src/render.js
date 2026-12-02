@@ -5,14 +5,15 @@
 // terraces; plants above the surface line; layered soil, stones, moisture
 // and roots below it; the gardener at work on the top terrace.
 
-import { CROPS, CROP_BY_ID, LINK_PAIRS } from './crops.js';
+import { CROPS, CROP_BY_ID, LINK_PAIRS, PRESERVES, cropShort } from './crops.js';
 import {
   CAMPAIGN_DAYS, DAYS_PER_SEASON, FAIR_COUNT, PLOTS_PER_TERRACE, SEASONS,
-  TERRACES, TERRACE_NAMES, TOOLS, WEATHER_BY_ID, actionsPerDay, countBridges,
-  countComboLinks, countPlanted, countRipe, fairBonusCrops, fairIndexOf,
-  fairName, fairRequirement, globalDay, growthStage, isRipe, linksOf,
-  ownsTool, plotAt, showClasses,
+  TERRACES, TERRACE_NAMES, TOOLS, WEATHER_BY_ID, actionsPerDay, basketCount,
+  countBridges, countComboLinks, countPlanted, countRipe, fairBonusCrops,
+  fairIndexOf, fairName, fairRequirement, globalDay, growthStage, isRipe,
+  linksOf, ownsTool, plotAt, showClasses,
 } from './garden.js';
+import { FEATS } from './feats.js';
 import { forecastLine, pestLine, tonightLine } from './night.js';
 
 export const VIEW_W = 1280;
@@ -1185,8 +1186,7 @@ export function drawBottomBar(ctx, state) {
   button(ctx, BUTTONS.almanac, PAPER, BUTTONS.almanac.label, 14);
   text(ctx, `DAYLIGHT ${state.actions}/${actionsPerDay(state)}`, 1001, 749, 15, INK, 'center');
   button(ctx, BUTTONS.endDay, RUST, BUTTONS.endDay.label, 15, '#ffffff');
-  const basket = Object.entries(state.harvested).reduce((s, [, n]) => s + n, 0);
-  text(ctx, `48 CROPS · 6 PESTS · 10 TOOLS · 5 TERRACES · 40 PLOTS · ${FAIR_COUNT} FAIRS · ${CAMPAIGN_DAYS} DAYS · BASKET ${basket} · LINKS ${countComboLinks(state)} NAMED`, 24, 782, 12.5, INK, 'left');
+  text(ctx, `48 CROPS · 6 PESTS · 10 TOOLS · 12 PRESERVES · 40 PLOTS · ${FAIR_COUNT} FAIRS · ${CAMPAIGN_DAYS} DAYS · BASKET ${basketCount(state)} · LINKS ${countComboLinks(state)} NAMED · FEATS ${state.featsEarned.length} OF 24`, 24, 782, 12, INK, 'left');
   text(ctx, state.message || '', 1254, 782, 12.5, RUST, 'right');
 }
 
@@ -1238,7 +1238,8 @@ export function drawNightScreen(ctx, state) {
 }
 
 // Catalogue geometry, shared with the click handlers in main.js: a dense
-// grid of all 48 crops, the 12 named pairs, and the 10-tool shop.
+// grid of all 48 crops, the 12 named pairs, and the 10-tool shop — and,
+// on the almanac's second page, the 12 preserve recipes.
 export function catalogueCropRect(i) {
   const col = i % 6;
   const row = Math.floor(i / 6);
@@ -1249,12 +1250,23 @@ export function catalogueToolRect(i) {
   const row = Math.floor(i / 5);
   return { x: 29 + col * 246, y: 648 + row * 38, w: 238, h: 32 };
 }
+export function catalogueRecipeRect(i) {
+  const col = i % 3;
+  const row = Math.floor(i / 3);
+  return { x: 32 + col * 408, y: 162 + row * 56, w: 396, h: 50 };
+}
+export const ALMANAC_PAGE_BTN = { x: 928, y: 78, w: 320, h: 34 };
 
 export function drawCatalogueScreen(ctx, state) {
   ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawHUD(ctx, state);
   panel(ctx, 12, 66, 1256, 726, PAPER);
+  if (state.almanacPage === 1) {
+    drawPantryScreen(ctx, state);
+    return;
+  }
+  button(ctx, ALMANAC_PAGE_BTN, PAPER, 'PRESERVES & FEATS ▸', 13.5);
   text(ctx, 'THE ROOTWAKE ALMANAC — 48 CROPS, 240 DRAWN STAGES', 34, 94, 25, INK, 'left');
   text(ctx, 'FIVE STAGES FOR EVERY CROP: SEED · SPROUT · LEAFING · BUDDING · MATURE — RIPE IN 2 TO 16 DAYS · CLICK A CROP TO CARRY ITS SEED', 34, 119, 13, RUST, 'left');
   CROPS.forEach((crop, i) => {
@@ -1324,6 +1336,60 @@ export function drawCatalogueScreen(ctx, state) {
     text(ctx, `SOW NOW — ${sow.name.toUpperCase()}: RIPE BY ${SEASONS[state.seasonIndex]} DAY 7, SEED ${sow.seed}p`, 34, 762, 13.5, INK, 'left');
   }
   text(ctx, `${state.money}p IN HAND`, 1008, 762, 14, RUST, 'right');
+  button(ctx, BUTTONS.back, RUST, BUTTONS.back.label, 15, '#ffffff');
+}
+
+// The almanac's second page: the pantry and the feat ledger. The twelve
+// recipes with their needs counted against the basket as it stands, the
+// jars already waiting for the fair, and the 24 feats — earned ones in
+// rust with the day they fell, locked ones dim with their conditions.
+function drawPantryScreen(ctx, state) {
+  button(ctx, ALMANAC_PAGE_BTN, PAPER, '◂ CROPS · LINKS · TOOLS', 13.5);
+  text(ctx, 'THE PANTRY & THE FEAT LEDGER — 12 PRESERVES, 24 FEATS', 34, 94, 25, INK, 'left');
+  text(ctx, 'JAR A PRESERVE FOR 1 DAYLIGHT — THE JARRED CROPS NEVER SELL; THE JARS SCORE AT THE NEXT FAIR, THEN THE JUDGES TAKE THEM HOME', 34, 119, 13, RUST, 'left');
+  text(ctx, 'PRESERVES — CLICK A RECIPE TO JAR IT FROM THE BASKET', 34, 148, 15, INK, 'left');
+  const jarCounts = {};
+  for (const id of state.pantryJars) jarCounts[id] = (jarCounts[id] ?? 0) + 1;
+  PRESERVES.forEach((recipe, i) => {
+    const r = catalogueRecipeRect(i);
+    const entries = Object.entries(recipe.needs);
+    const makeable = entries.every(([id, n]) => (state.basket[id] ?? 0) >= n);
+    ctx.fillStyle = makeable ? '#fdf6e3' : PAPER_DARK;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = makeable ? RUST : 'rgba(42,33,24,0.4)';
+    ctx.lineWidth = makeable ? 2 : 1;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    text(ctx, recipe.name, r.x + 10, r.y + 15, 12.5, INK, 'left');
+    text(ctx, `${recipe.points} PTS`, r.x + r.w - 10, r.y + 15, 13, RUST, 'right');
+    const needs = entries.map(([id, n]) => `${n}× ${cropShort(id)}`).join(' + ');
+    const held = entries.map(([id]) => state.basket[id] ?? 0).join(' · ');
+    text(ctx, `${needs} — BASKET HOLDS ${held}`, r.x + 10, r.y + 35, 10, makeable ? INK : 'rgba(42,33,24,0.55)', 'left');
+    if (jarCounts[recipe.id]) text(ctx, `${jarCounts[recipe.id]} IN PANTRY`, r.x + r.w - 10, r.y + 35, 10, RUST, 'right');
+  });
+  text(ctx, `FEATS OF THE SIX YEARS — ${state.featsEarned.length} OF 24 EARNED`, 34, 408, 15, INK, 'left');
+  FEATS.forEach((feat, i) => {
+    const col = Math.floor(i / 12);
+    const row = i % 12;
+    const x = 32 + col * 612;
+    const y = 424 + row * 25;
+    const earned = state.featsEarned.includes(feat.id);
+    if (earned) {
+      text(ctx, `✓ ${feat.name}`, x, y + 8, 11.5, RUST, 'left');
+      text(ctx, feat.cond, x + 196, y + 8, 9.5, INK, 'left');
+      text(ctx, `DAY ${state.featDays[feat.id]}`, x + 596, y + 8, 10, RUST, 'right');
+    } else {
+      text(ctx, feat.name, x, y + 8, 11.5, 'rgba(42,33,24,0.45)', 'left');
+      text(ctx, feat.cond, x + 196, y + 8, 9.5, 'rgba(42,33,24,0.45)', 'left');
+    }
+  });
+  if (state.message) {
+    text(ctx, state.message.toUpperCase(), 34, 756, 12.5, RUST, 'left');
+  } else {
+    const held = Object.entries(state.basket).filter(([, n]) => n > 0)
+      .map(([id, n]) => `${n}× ${cropShort(id)}`).join(' · ');
+    text(ctx, held ? `BASKET: ${held} — WHAT IS LEFT SELLS AT DUSK` : 'THE BASKET IS EMPTY — HARVEST SOMETHING RIPE FIRST', 34, 756, 12.5, INK, 'left');
+  }
+  text(ctx, `${state.money}p IN HAND`, 1008, 756, 14, RUST, 'right');
   button(ctx, BUTTONS.back, RUST, BUTTONS.back.label, 15, '#ffffff');
 }
 
@@ -1746,7 +1812,10 @@ export function drawFairScreen(ctx, state) {
     }
   }
   const rosettes = state.fairs.filter((f) => f.rosette).length;
-  text(ctx, `SIX YEARS, ${FAIR_COUNT} FAIRS, ${rosettes} ROSETTES WON`, 640, 636, 13, INK, 'center');
+  const featNote = fair.featsEarned && fair.featsEarned.length > 0
+    ? ` · FEAT EARNED: ${fair.featsEarned.slice(0, 3).join(' · ')}${fair.featsEarned.length > 3 ? ` +${fair.featsEarned.length - 3} MORE` : ''}`
+    : '';
+  text(ctx, `SIX YEARS, ${FAIR_COUNT} FAIRS, ${rosettes} ROSETTES WON${featNote}`, 640, 636, 13, INK, 'center');
   button(ctx, BUTTONS.fairNext, RUST, BUTTONS.fairNext.label, 17, '#ffffff');
   text(ctx, fair.quote, 640, 762, 13.5, INK, 'center');
 }
@@ -1765,6 +1834,7 @@ export function drawTitleScreen(ctx, state) {
     '12 NAMED LINKS PAY COMBO BONUSES AT HARVEST AND AT THE FAIRS',
     '24 FAIRS AGAINST 6 RIVAL GARDENERS — GRADES D TO S',
     '6 PESTS STIR AFTER DARK · 10 TOOLS IN THE ALMANAC SHOP',
+    '24 FEATS TO EARN · 12 PRESERVES TO JAR FOR THE FAIRS',
   ];
   lines.forEach((line, i) => text(ctx, line, 640, 296 + i * 34, 17.5, INK, 'center'));
   button(ctx, BUTTONS.start, RUST, BUTTONS.start.label, 19, '#ffffff');
@@ -1795,13 +1865,12 @@ export function drawEndScreen(ctx, state) {
   drawHUD(ctx, state);
   panel(ctx, 240, 96, 800, 540, PAPER);
   text(ctx, 'THE SIX YEARS OF ROOTS ARE DONE', 640, 146, 32, INK, 'center');
-  const sold = Object.values(state.harvested).reduce((s, n) => s + n, 0);
   const rosettes = state.fairs.filter((f) => f.rosette).length;
   const rows = [
-    `HARVEST SOLD: ${sold} CROPS FOR ${state.totalEarned}p`,
+    `HARVEST SOLD: ${state.totalSold} CROPS FOR ${state.totalEarned}p · JARS MADE: ${state.jarsMadeTotal}`,
     `ROOT LINKS FORMED: ${state.linksFormedTotal} NAMED COMBOS`,
     `MONEY IN HAND: ${state.money}p`,
-    `ROSETTES WON: ${rosettes} OF ${FAIR_COUNT} FAIRS`,
+    `ROSETTES WON: ${rosettes} OF ${FAIR_COUNT} FAIRS · FEATS EARNED: ${state.featsEarned.length} OF 24`,
   ];
   for (let yr = 0; yr < 6; yr++) {
     const yearFairs = state.fairs.filter((f) => Math.floor(f.fairIdx / 4) === yr);

@@ -3,16 +3,18 @@
 // season fairs, and the ?shot= states the screenshots are taken from.
 
 import {
-  SEASONS, TOOLS, YEARS, actBuyTool, actHarvest, actPlant, actPrune, actWater,
-  actionsPerDay, cansPerDay, fairIndexOf, newCampaign, nextGradeLine,
-  pickPest, pickWeather, scoreFair,
+  SEASONS, TOOLS, YEARS, actBuyTool, actHarvest, actPlant, actPreserve,
+  actPrune, actWater, actionsPerDay, cansPerDay, fairIndexOf, newCampaign,
+  nextGradeLine, pickPest, pickWeather, scoreFair, sellBasket,
 } from './garden.js';
 import { resolveNight } from './night.js';
 import {
-  BUTTONS, SEED_PAGE_BTN, SEEDS_PER_PAGE, VIEW_H, VIEW_W, catalogueCropRect,
-  catalogueToolRect, hitPlot, hitRect, render, seedRect,
+  ALMANAC_PAGE_BTN, BUTTONS, SEED_PAGE_BTN, SEEDS_PER_PAGE, VIEW_H, VIEW_W,
+  catalogueCropRect, catalogueRecipeRect, catalogueToolRect, hitPlot,
+  hitRect, render, seedRect,
 } from './render.js';
-import { CROPS } from './crops.js';
+import { CROPS, PRESERVES } from './crops.js';
+import { checkFeats } from './feats.js';
 import { SHOT_BUILDERS } from './shots.js';
 
 const canvas = document.getElementById('game');
@@ -37,18 +39,30 @@ function canvasPoint(event) {
   };
 }
 
-// The day ends: the night resolves, and on a season's seventh day the fair
-// judges the season instead of showing the night report.
+// The day ends: the stall sells what the basket still holds, the night
+// resolves (its losses and new named pairs are tallied for the feats),
+// and on a season's seventh day the fair judges the season instead of
+// showing the night report.
 function endDay() {
+  sellBasket(state);
   state.lastNight = resolveNight(state);
+  const lost = state.lastNight.terraces.reduce((s, t) => s + t.lost, 0);
+  state.cropsLostTotal += lost;
+  state.seasonCropsLost += lost;
+  for (const link of state.lastNight.newLinks) {
+    if (!state.pairsEver.includes(link.name)) state.pairsEver.push(link.name);
+  }
+  checkFeats(state, { type: 'night', report: state.lastNight });
   if (state.dayInSeason === 7) {
     state.lastFair = scoreFair(state);
     state.fairs.push(state.lastFair);
     state.fairGoalLine = nextGradeLine(state.lastFair.points, fairIndexOf(state));
+    state.lastFair.featsEarned = checkFeats(state, { type: 'fair', fair: state.lastFair }).map((f) => f.name);
     state.screen = 'fair';
   } else {
     state.screen = 'night';
   }
+  checkFeats(state);
 }
 
 // Dawn: the forecast weather becomes today's, a new one is drawn, tonight's
@@ -66,7 +80,8 @@ function advanceDay() {
     state.seasonBonusExtra = 0;
     state.seasonKindsSold = { root: 0, leafy: 0, fruit: 0, tall: 0, flower: 0 };
     state.seasonCropSold = {};
-    state.pantry = null;
+    state.pantryJars = [];
+    state.seasonCropsLost = 0;
     if (state.seasonIndex >= SEASONS.length) {
       state.seasonIndex = 0;
       state.yearIndex += 1;
@@ -117,6 +132,7 @@ function clickDay(x, y) {
   if (!hit) return;
   const actions = { plant: actPlant, water: actWater, prune: actPrune, harvest: actHarvest };
   state.message = actions[state.tool](state, hit.t, hit.c).toUpperCase();
+  checkFeats(state);
 }
 
 canvas.addEventListener('click', (event) => {
@@ -136,6 +152,20 @@ canvas.addEventListener('click', (event) => {
       break;
     case 'catalogue':
       if (hitRect(BUTTONS.back, x, y)) { state.screen = 'day'; break; }
+      if (hitRect(ALMANAC_PAGE_BTN, x, y)) {
+        state.almanacPage = state.almanacPage === 1 ? 0 : 1;
+        break;
+      }
+      if (state.almanacPage === 1) {
+        for (let i = 0; i < PRESERVES.length; i++) {
+          if (hitRect(catalogueRecipeRect(i), x, y)) {
+            state.message = actPreserve(state, PRESERVES[i].id).toUpperCase();
+            checkFeats(state);
+            break;
+          }
+        }
+        break;
+      }
       for (let i = 0; i < CROPS.length; i++) {
         if (hitRect(catalogueCropRect(i), x, y)) {
           state.seedId = CROPS[i].id;
@@ -148,6 +178,7 @@ canvas.addEventListener('click', (event) => {
       for (let i = 0; i < TOOLS.length; i++) {
         if (hitRect(catalogueToolRect(i), x, y)) {
           state.message = actBuyTool(state, TOOLS[i].id).toUpperCase();
+          checkFeats(state);
           break;
         }
       }
@@ -169,7 +200,8 @@ window.addEventListener('keydown', (event) => {
     const tools = { 1: 'plant', 2: 'water', 3: 'prune', 4: 'harvest' };
     if (tools[event.key]) state.tool = tools[event.key];
     if (event.key === ' ') { event.preventDefault(); endDay(); }
-    if (event.key.toLowerCase() === 'a') state.screen = 'catalogue';
+    if (event.key.toLowerCase() === 'a') { state.almanacPage = 0; state.screen = 'catalogue'; }
+    if (event.key.toLowerCase() === 'p') { state.almanacPage = 1; state.screen = 'catalogue'; }
   } else if (state.screen === 'catalogue' && event.key === 'Escape') {
     state.screen = 'day';
   } else if (state.screen === 'night' && event.key === ' ') {

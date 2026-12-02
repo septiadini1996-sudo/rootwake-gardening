@@ -23,7 +23,12 @@ named crops, paying out the pantry jar, judging 6 show classes and keeping
 a rosette record of all six years. 10 tools in the almanac shop (CLOCHE,
 MULCH, TRELLIS, SCARECROW, DEEP CAN, COMPOST HEAP, ROOT TONIC, STONE
 LINING, BEEHIVE, LANTERN) change the night maths for good once bought,
-and 6 weathers really change the soil.
+and 6 weathers really change the soil. Harvested crops wait in a basket:
+sell them at dusk, or spend a daylight action jarring one of 12 preserves
+(PICKLED RUBY BEET, STRAWBERRY LAVENDER JAM, PUMPKIN GINGER CHUTNEY…) —
+each jar scores its own points at the next fair. And 24 feats (FIRST
+HANDSHAKE, UNBROKEN HARVEST, THE SIX-YEAR SHOW…) track what the six
+years actually did, earned or locked in the almanac's second page.
 
 ## Play it
 

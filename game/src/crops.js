@@ -92,3 +92,30 @@ export function pairBetween(idA, idB) {
   if (!idA || !idB || idA === idB) return null;
   return LINK_PAIRS.find((p) => (p.a === idA && p.b === idB) || (p.a === idB && p.b === idA)) ?? null;
 }
+
+// The twelve preserves. The PRESERVE action jars basket crops by one of
+// these recipes: the jarred crops never sell, the jar waits in the pantry,
+// and at the fair it scores its recipe's points — worth more than the
+// crops' stall price, which is the whole point of putting food by.
+// needs: cropId -> count taken from the basket. points: fair points.
+export const PRESERVES = [
+  { id: 'beet-pickle',     name: 'PICKLED RUBY BEET',      needs: { beet: 2 },               points: 42 },
+  { id: 'carrot-brine',    name: 'EMBER CARROT BRINE',     needs: { carrot: 2 },             points: 32 },
+  { id: 'onion-marmalade', name: 'PEARL ONION MARMALADE',  needs: { onion: 3 },              points: 44 },
+  { id: 'tomato-jam',      name: 'BLUSH TOMATO JAM',       needs: { tomato: 2 },             points: 60 },
+  { id: 'pepper-relish',   name: 'SCARLET FIRE RELISH',    needs: { pepper: 2, chilli: 1 },  points: 80 },
+  { id: 'squash-butter',   name: 'SUN SQUASH BUTTER',      needs: { squash: 2 },             points: 52 },
+  { id: 'kale-ferment',    name: 'KALE & GARLIC FERMENT',  needs: { kale: 1, garlic: 1 },    points: 55 },
+  { id: 'strawberry-jam',  name: 'STRAWBERRY LAVENDER JAM', needs: { strawberry: 2, lavender: 1 }, points: 88 },
+  { id: 'aubergine-dried', name: 'DRIED AUBERGINE & PEPPER', needs: { aubergine: 1, pepper: 1 }, points: 62 },
+  { id: 'pearl-pickle',    name: 'PEARL & LEEK PICKLE',    needs: { onion: 1, leek: 1 },     points: 36 },
+  { id: 'melon-cordial',   name: 'HONEYDEW MINT CORDIAL',  needs: { melon: 1, mint: 1 },     points: 64 },
+  { id: 'pumpkin-chutney', name: 'PUMPKIN GINGER CHUTNEY', needs: { pumpkin: 1, ginger: 1 }, points: 78 },
+];
+export const PRESERVE_BY_ID = Object.fromEntries(PRESERVES.map((p) => [p.id, p]));
+
+// A crop's short name — the vegetable without its colour word ('Ember
+// Carrot' -> 'CARROT') — for recipe needs and other tight lines.
+export function cropShort(id) {
+  return CROP_BY_ID[id].name.split(' ').slice(1).join(' ').toUpperCase();
+}

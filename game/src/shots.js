@@ -7,6 +7,7 @@ import {
   fairIndexOf, gradeForPoints, newCampaign, rivalTable, scoreFair, nextGradeLine,
 } from './garden.js';
 import { resolveNight } from './night.js';
+import { checkFeats } from './feats.js';
 
 function plant(state, t, c, cropId, growth, moisture, reachL = 0, reachR = 0) {
   const plot = state.terraces[t][c];
@@ -36,8 +37,16 @@ export function buildDayShot() {
   s.tool = 'water';
   s.mouse = null; // the gardener holds the can in this frame, mid-pour
   s.pouring = true;
-  s.harvested = { carrot: 2, onion: 1 };
-  s.pantry = { cropId: 'beet', points: 33 };
+  s.harvested = { carrot: 2, onion: 1, beet: 2 };
+  // Three picks sit in the basket unsold; two beets were jarred this
+  // morning and wait in the pantry for the Haymaker Cup.
+  s.basket = { carrot: 2, onion: 1 };
+  s.basketValue = { carrot: 22, onion: 10 };
+  s.pantryJars = ['beet-pickle'];
+  s.jarsMadeTotal = 1;
+  s.recipesMadeEver = ['beet-pickle'];
+  s.featsEarned = ['first-handshake', 'pair-bonds', 'first-jar'];
+  s.featDays = { 'first-handshake': 3, 'pair-bonds': 9, 'first-jar': 11 };
   s.message = 'THE CAN IS IN HAND — CLICK A DRY PLOT';
 
   // EMBER LEDGE — the gardener pours on the young beet at plot 5.
@@ -136,7 +145,8 @@ function pastFair(fairIdx, points) {
 // The sixth fair — summer of year 2 — scored by the game's own scoreFair
 // from a real garden: fourteen crops sold through the season, the bonus
 // harvests tripled, ripe crops and eight named links still standing, and
-// the pantry jar full of pickled beet.
+// two jars in the pantry. The fair's feat check runs for real, so the
+// feats the frame names are the ones this garden genuinely earned.
 export function buildFairShot() {
   const s = buildDayShot();
   s.yearIndex = 1;
@@ -146,10 +156,14 @@ export function buildFairShot() {
   s.seasonBonusExtra = 96;
   s.seasonKindsSold = { root: 6, leafy: 3, fruit: 4, tall: 0, flower: 1 };
   s.seasonCropSold = { beet: 6, tomato: 4, carrot: 2, onion: 2 };
+  s.pantryJars = ['beet-pickle', 'tomato-jam'];
+  s.jarsMadeTotal = 3;
+  s.recipesMadeEver = ['beet-pickle', 'tomato-jam'];
   s.fairs = [pastFair(0, 388), pastFair(1, 512), pastFair(2, 301), pastFair(3, 690), pastFair(4, 505)];
   s.lastFair = scoreFair(s);
   s.fairs.push(s.lastFair);
   s.fairGoalLine = nextGradeLine(s.lastFair.points, fairIndexOf(s));
+  s.lastFair.featsEarned = checkFeats(s, { type: 'fair', fair: s.lastFair }).map((f) => f.name);
   s.screen = 'fair';
   return s;
 }

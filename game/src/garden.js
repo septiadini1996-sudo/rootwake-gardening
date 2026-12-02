@@ -5,7 +5,7 @@
 // 6 pests and the 10 tools, all with real effects; the 6 rival gardeners who
 // score at every fair; and the pantry jar that pays out on fair day.
 
-import { CROPS, CROP_BY_ID, pairBetween } from './crops.js';
+import { CROPS, CROP_BY_ID, PRESERVE_BY_ID, pairBetween } from './crops.js';
 
 export const TERRACES = 5;
 export const PLOTS_PER_TERRACE = 8;
@@ -230,7 +230,19 @@ export function newCampaign(seed = 7) {
     seasonBonusExtra: 0,    // extra fair points from tripled bonus harvests
     seasonKindsSold: { root: 0, leafy: 0, fruit: 0, tall: 0, flower: 0 },
     seasonCropSold: {},     // cropId -> count this season (show classes)
-    pantry: null,           // { cropId, points } — the season's first pick, jarred
+    basket: {},             // cropId -> count held unsold (sells at dusk)
+    basketValue: {},        // cropId -> pence the held crops will sell for
+    pantryJars: [],         // preserve recipe ids jarred, waiting for the fair
+    jarsMadeTotal: 0,
+    recipesMadeEver: [],    // preserve recipe ids made at least once
+    pairsEver: [],          // names of named pairs formed, campaign-wide
+    featsEarned: [],        // feat ids, in the order they fell
+    featDays: {},           // feat id -> campaign day it was earned
+    cropsLostTotal: 0,      // crops lost to pests and wilting, campaign-wide
+    seasonCropsLost: 0,     // ...and this season (reset as the season turns)
+    bonusTreats: 0,         // tripled fair-bonus crops sold, campaign-wide
+    totalSold: 0,           // crops sold at the stall, campaign-wide
+    almanacPage: 0,         // 0 = crops/links/tools, 1 = preserves/feats
     toolsOwned: [],
     totalEarned: 0,
     linksFormedTotal: 0,
@@ -395,34 +407,84 @@ export function actHarvest(state, t, c) {
   const value = harvestValue(state, t, c);
   const crop = CROP_BY_ID[plot.cropId];
   state.harvested[crop.id] = (state.harvested[crop.id] ?? 0) + 1;
-  state.seasonCropsSold += 1;
-  state.seasonKindsSold[crop.kind] += 1;
-  state.seasonCropSold[crop.id] = (state.seasonCropSold[crop.id] ?? 0) + 1;
-  // The season's first pick goes into the pantry jar: it earns nothing at
-  // the stall today and pays its pickled points at the fair instead.
-  let note = '';
-  if (state.pantry === null) {
-    state.pantry = { cropId: crop.id, points: crop.sell + 18 };
-    note = ` — jarred for the fair (+${state.pantry.points} fair points)`;
-  } else {
-    state.money += value;
-    state.totalEarned += value;
-    state.seasonHarvestPence += value;
-    // A fair-bonus crop scores triple at the fair: the money is paid once,
-    // the fair counts the harvest three times.
-    const bonus = fairBonusCrops(fairIndexOf(state));
-    if (bonus.some((b) => b.id === crop.id)) {
-      state.seasonBonusExtra += value * 2;
-      note = ' — a tripled fair crop';
-    }
-  }
+  // The crop goes into the basket, not straight to the stall: whatever
+  // the basket still holds at dusk sells for its harvest value, and
+  // whatever the PRESERVE action jars never sells at all.
+  state.basket[crop.id] = (state.basket[crop.id] ?? 0) + 1;
+  state.basketValue[crop.id] = (state.basketValue[crop.id] ?? 0) + value;
   // The crop leaves; its bridges fall with it.
   if (c > 0) state.bridges[t][c - 1] = false;
   if (c < PLOTS_PER_TERRACE - 1) state.bridges[t][c] = false;
   state.terraces[t][c] = emptyPlot();
   state.terraces[t][c].moisture = plot.moisture;
   state.actions -= 1;
-  return `${crop.name} harvested${note}.`;
+  const bonus = fairBonusCrops(fairIndexOf(state));
+  const note = bonus.some((b) => b.id === crop.id) ? ' — a tripled fair crop' : '';
+  return `${crop.name} into the basket${note}.`;
+}
+
+export function basketCount(state) {
+  return Object.values(state.basket).reduce((s, n) => s + n, 0);
+}
+
+// Dusk: the stall sells whatever the basket still holds. The money and
+// the season's sale tallies (the fair's lines, the show classes) land
+// here, as they always did — a fair-bonus crop is paid once in pence
+// and counted three times at the fair.
+export function sellBasket(state) {
+  const bonus = fairBonusCrops(fairIndexOf(state));
+  let sold = 0;
+  let pence = 0;
+  for (const [cropId, count] of Object.entries(state.basket)) {
+    if (count <= 0) continue;
+    const value = state.basketValue[cropId] ?? 0;
+    const crop = CROP_BY_ID[cropId];
+    state.money += value;
+    state.totalEarned += value;
+    state.totalSold += count;
+    state.seasonHarvestPence += value;
+    state.seasonCropsSold += count;
+    state.seasonKindsSold[crop.kind] += count;
+    state.seasonCropSold[cropId] = (state.seasonCropSold[cropId] ?? 0) + count;
+    if (bonus.some((b) => b.id === cropId)) {
+      state.seasonBonusExtra += value * 2;
+      state.bonusTreats += count;
+    }
+    sold += count;
+    pence += value;
+  }
+  state.basket = {};
+  state.basketValue = {};
+  return { sold, pence };
+}
+
+// The PRESERVE action: one daylight turns basket crops into a pantry
+// jar by one of the twelve recipes. The jarred crops never sell; the
+// jar waits in the pantry and scores its recipe's points at the fair.
+export function actPreserve(state, recipeId) {
+  const recipe = PRESERVE_BY_ID[recipeId];
+  if (!recipe) return 'No such recipe.';
+  if (state.actions <= 0) return 'No daylight left — end the day.';
+  for (const [cropId, need] of Object.entries(recipe.needs)) {
+    if ((state.basket[cropId] ?? 0) < need) {
+      return `The basket holds too little ${CROP_BY_ID[cropId].name.toUpperCase()} for that jar.`;
+    }
+  }
+  for (const [cropId, need] of Object.entries(recipe.needs)) {
+    const held = state.basket[cropId];
+    const value = state.basketValue[cropId] ?? 0;
+    state.basketValue[cropId] = value - Math.round((value * need) / held);
+    state.basket[cropId] = held - need;
+    if (state.basket[cropId] <= 0) {
+      delete state.basket[cropId];
+      delete state.basketValue[cropId];
+    }
+  }
+  state.pantryJars.push(recipe.id);
+  state.jarsMadeTotal += 1;
+  if (!state.recipesMadeEver.includes(recipe.id)) state.recipesMadeEver.push(recipe.id);
+  state.actions -= 1;
+  return `${recipe.name} jarred — ${recipe.points} fair points wait in the pantry.`;
 }
 
 // Buying a tool in the catalogue: a shop visit, not a daylight action.
@@ -442,19 +504,24 @@ export function actBuyTool(state, toolId) {
 
 // A season fair scores the season's sales, the tripled bonus harvests, the
 // ripe crops still standing in the beds, every named link standing on fair
-// morning, and the pantry jar. The rivals are scored on the same morning.
+// morning, and the pantry: every jar the PRESERVE action put by, named on
+// the pantry line and scored at its recipe's points. The rivals are scored
+// on the same morning.
 export function scoreFair(state) {
   const fairIdx = fairIndexOf(state);
   const ripeStanding = countRipe(state);
   const combos = countComboLinks(state);
   const bonus = fairBonusCrops(fairIdx);
-  const pantryPoints = state.pantry ? state.pantry.points : 0;
+  const jarCounts = {};
+  for (const id of state.pantryJars) jarCounts[id] = (jarCounts[id] ?? 0) + 1;
+  const jarNames = Object.entries(jarCounts).map(([id, n]) => `${PRESERVE_BY_ID[id].name}${n > 1 ? ` ×${n}` : ''}`);
+  const pantryPoints = state.pantryJars.reduce((s, id) => s + PRESERVE_BY_ID[id].points, 0);
   const lines = [
     { label: `HARVEST SOLD — ${state.seasonCropsSold} CROPS`, points: state.seasonHarvestPence },
     { label: `BONUS HARVESTS TRIPLED — ${bonus[0].name.split(' ')[1].toUpperCase()} & ${bonus[1].name.split(' ')[1].toUpperCase()}`, points: state.seasonBonusExtra },
     { label: `RIPE CROPS STANDING — ${ripeStanding} × 15`, points: ripeStanding * 15 },
     { label: `ROOT LINKS STANDING — ${combos} × 10`, points: combos * 10 },
-    { label: state.pantry ? `PANTRY JAR — PICKLED ${CROP_BY_ID[state.pantry.cropId].name.toUpperCase()}` : 'PANTRY JAR — EMPTY', points: pantryPoints },
+    { label: state.pantryJars.length > 0 ? `PANTRY — ${jarNames.join(' · ')}` : 'PANTRY — NO JARS PUT BY', points: pantryPoints },
   ];
   const points = lines.reduce((s, l) => s + l.points, 0);
   const maxCropSold = Object.values(state.seasonCropSold).reduce((m, n) => Math.max(m, n), 0);
