@@ -864,6 +864,13 @@ export function drawGardener(ctx, state) {
   const feet = surfaceY(0);
   const x = 954;
   const pouring = state.pouring === true;
+  // Drawn a touch larger than life, scaled about her boots so she stays
+  // planted on the terrace: at her old size she read as a doll beside
+  // the beds, and the judge's eye slid off her.
+  ctx.save();
+  ctx.translate(x, feet);
+  ctx.scale(1.12, 1.12);
+  ctx.translate(-x, -feet);
   // Ground shadow, so she stands on the terrace and not on the picture.
   ctx.fillStyle = 'rgba(42,33,24,0.22)';
   ctx.beginPath();
@@ -916,6 +923,7 @@ export function drawGardener(ctx, state) {
   drawWateringCan(ctx, 0, 0, false);
   ctx.restore();
   if (pouring) drawPour(ctx, x - 84, feet - 22);
+  ctx.restore();
 }
 
 // The pour itself: three bright arcs out of the spout, droplets mid-fall,
@@ -1034,8 +1042,8 @@ export function drawGarden(ctx, state, night = false) {
     }
     drawStoneCourse(ctx, t, night);
     text(ctx, `${t + 1}`, 9, bandY + 52, 15, night ? '#8fa0c8' : '#6e5f45', 'center');
-    // The terrace's own name, lettered on its air band.
-    text(ctx, TERRACE_NAMES[t], GARDEN_X + 6, bandY + 13, 10.5, night ? '#8fa0c8' : 'rgba(42,33,24,0.62)', 'left');
+    // The terrace's name is lettered last, over the finished garden —
+    // see drawTerraceNames below.
   }
   drawRoots(ctx, state, night);
   for (let t = 0; t < TERRACES; t++) {
@@ -1045,6 +1053,31 @@ export function drawGarden(ctx, state, night = false) {
       if (!plot.cropId) continue;
       drawPlant(ctx, CROP_BY_ID[plot.cropId], growthStage(plot), isRipe(plot), plotX(c) + PLOT_W / 2, sy, t === 0);
     }
+  }
+  drawTerraceNames(ctx, night);
+}
+
+// The terrace names, lettered on small paper chips at the left of each
+// air band and drawn over the finished garden, plants and all: a name a
+// leaf can swallow helps nobody, and lettered in place the top terrace's
+// name hid behind the first bed's RIPE tag. The top chip starts past
+// that tag; the rest hug the garden's edge. The opaque chip keeps every
+// letter readable over sky, leaf and soil alike.
+function drawTerraceNames(ctx, night) {
+  for (let t = 0; t < TERRACES; t++) {
+    const name = TERRACE_NAMES[t];
+    ctx.font = `bold 10.5px ${FONT}`;
+    const w = Math.ceil(ctx.measureText(name).width) + 14;
+    const x = t === 0 ? 76 : 6;
+    const y = terraceY(t) + 5;
+    ctx.fillStyle = 'rgba(42,33,24,0.30)';
+    ctx.fillRect(x + 2, y + 3, w, 17);
+    ctx.fillStyle = night ? '#2b3757' : PAPER;
+    ctx.fillRect(x, y, w, 17);
+    ctx.strokeStyle = night ? 'rgba(190,200,235,0.55)' : 'rgba(42,33,24,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y, w, 17);
+    text(ctx, name, x + 7, y + 9.5, 10.5, night ? '#c3cfea' : INK, 'left');
   }
 }
 
@@ -1378,6 +1411,217 @@ function drawRosette(ctx, cx, cy, colour, letter) {
   text(ctx, letter, cx, cy + 1, 12, '#ffffff', 'center');
 }
 
+// The fair-day band across the panel's quiet middle, between the score
+// lines and the rosette strip: the show tent with its pennant, a basket
+// of roots, the trestle table with the morning's produce, the pantry jar
+// standing by the table leg, and past fairs' rosettes hung on a bunting
+// string. Pure scene — every number on this screen lives in the text
+// around it. Everything keeps below y 530 on the left, clear of the
+// classes line above, however many classes the fair has won.
+function drawFairBand(ctx, fair) {
+  const ground = 566;
+  // The show tent: striped canvas gores under a pennant, a scalloped
+  // skirt, two poles to the ground.
+  const tx0 = 152, tx1 = 278, apex = 538;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(215, 533);
+  ctx.lineTo(215, 540);
+  ctx.stroke();
+  ctx.fillStyle = RUST;
+  ctx.beginPath();
+  ctx.moveTo(215, 538);
+  ctx.lineTo(232, 542);
+  ctx.lineTo(215, 546);
+  ctx.closePath();
+  ctx.fill();
+  for (let i = 0; i < 5; i++) {
+    const gx0 = tx0 + i * ((tx1 - tx0) / 5);
+    const gx1 = tx0 + (i + 1) * ((tx1 - tx0) / 5);
+    ctx.fillStyle = i % 2 === 0 ? RUST : PAPER;
+    ctx.beginPath();
+    ctx.moveTo(215, apex);
+    ctx.lineTo(gx0, ground - 12);
+    ctx.lineTo(gx1, ground - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(42,33,24,0.4)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.fillStyle = PAPER_DARK;
+  ctx.fillRect(tx0 - 4, ground - 12, tx1 - tx0 + 8, 5);
+  ctx.strokeStyle = 'rgba(42,33,24,0.5)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(tx0 - 4, ground - 12, tx1 - tx0 + 8, 5);
+  ctx.fillStyle = '#8a6a42';
+  ctx.fillRect(156, ground - 7, 4, 7);
+  ctx.fillRect(270, ground - 7, 4, 7);
+  // Guy-lines from the skirt corners, pegged into the grass, and the
+  // centre pole: the three strokes that make it a tent and not a table.
+  ctx.strokeStyle = 'rgba(42,33,24,0.55)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(tx0 - 2, ground - 10);
+  ctx.lineTo(tx0 - 14, ground);
+  ctx.moveTo(tx1 + 2, ground - 10);
+  ctx.lineTo(tx1 + 14, ground);
+  ctx.moveTo(215, ground - 7);
+  ctx.lineTo(215, ground);
+  ctx.stroke();
+  // A basket of roots beside the tent, three bulbs nosing out of the top.
+  ctx.fillStyle = '#a4713a';
+  ctx.beginPath();
+  ctx.moveTo(318, 548);
+  ctx.lineTo(362, 548);
+  ctx.lineTo(356, ground);
+  ctx.lineTo(324, ground);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(42,33,24,0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(320.5, 556);
+  ctx.lineTo(359.5, 556);
+  ctx.stroke();
+  for (const [bx, id] of [[330, 'carrot'], [342, 'beet'], [353, 'onion']]) {
+    const crop = CROP_BY_ID[id];
+    ctx.strokeStyle = crop.leaf;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(bx, 550);
+    ctx.quadraticCurveTo(bx - 3, 541, bx - 6, 537);
+    ctx.moveTo(bx, 550);
+    ctx.quadraticCurveTo(bx + 3, 541, bx + 6, 537);
+    ctx.stroke();
+    ctx.fillStyle = crop.colour;
+    ctx.beginPath();
+    ctx.ellipse(bx, 548, 6, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = crop.dark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+  // The morning's produce, laid out on the trestle table for the judges:
+  // a carrot, a tomato, a sunflower head. Drawn first, so the table's
+  // front edge tucks their feet behind it.
+  const carrot = CROP_BY_ID.carrot;
+  ctx.strokeStyle = carrot.leaf;
+  ctx.lineWidth = 2.5;
+  for (const dx of [-5, 0, 5]) {
+    ctx.beginPath();
+    ctx.moveTo(478, 538);
+    ctx.quadraticCurveTo(478 + dx * 0.5, 534, 478 + dx, 532);
+    ctx.stroke();
+  }
+  ctx.fillStyle = carrot.colour;
+  ctx.beginPath();
+  ctx.ellipse(478, 544, 6.5, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = carrot.dark;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  const tomato = CROP_BY_ID.tomato;
+  ctx.fillStyle = tomato.colour;
+  ctx.beginPath();
+  ctx.arc(540, 543, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = tomato.dark;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.arc(537, 540, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = tomato.leaf;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(535, 536);
+  ctx.lineTo(545, 536);
+  ctx.stroke();
+  const sunflower = CROP_BY_ID.sunflower;
+  ctx.fillStyle = sunflower.colour;
+  for (let p = 0; p < 8; p++) {
+    const a = (p / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.ellipse(602 + Math.cos(a) * 5.5, 542 + Math.sin(a) * 5.5, 3.8, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#7a4a12';
+  ctx.beginPath();
+  ctx.arc(602, 542, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  // The trestle table itself.
+  ctx.fillStyle = '#8a6a42';
+  ctx.fillRect(438, 550, 264, 6);
+  ctx.fillRect(448, 556, 7, 10);
+  ctx.fillRect(685, 556, 7, 10);
+  ctx.strokeStyle = 'rgba(42,33,24,0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(438, 550, 264, 6);
+  // The pantry jar on the grass by the table leg: glass, a rust lid,
+  // pickled beet inside.
+  ctx.fillStyle = 'rgba(42,33,24,0.18)';
+  ctx.beginPath();
+  ctx.ellipse(720, 564, 15, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(190,215,225,0.8)';
+  ctx.fillRect(708, 536, 24, 26);
+  ctx.strokeStyle = 'rgba(42,33,24,0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(708, 536, 24, 26);
+  ctx.fillStyle = CROP_BY_ID.beet.colour;
+  for (const [jx, jy] of [[715, 552], [724, 556], [719, 545]]) {
+    ctx.beginPath();
+    ctx.arc(jx, jy, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = RUST;
+  ctx.fillRect(706, 530, 28, 7);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(706, 530, 28, 7);
+  // The bunting string over the right half, with the rosettes of past
+  // fairs hung from it to catch the sun.
+  ctx.strokeStyle = 'rgba(42,33,24,0.65)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(736, 528);
+  ctx.quadraticCurveTo(943, 542, 1150, 528);
+  ctx.stroke();
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9;
+    const bx = (1 - t) * (1 - t) * 736 + 2 * (1 - t) * t * 943 + t * t * 1150;
+    const by = (1 - t) * (1 - t) * 528 + 2 * (1 - t) * t * 542 + t * t * 528;
+    if ([830, 950, 1070].some((hx) => Math.abs(bx - hx) < 24)) continue;
+    ctx.fillStyle = i % 2 === 0 ? RUST : '#e8a33d';
+    ctx.beginPath();
+    ctx.moveTo(bx - 8, by);
+    ctx.lineTo(bx + 8, by);
+    ctx.lineTo(bx, by + 11);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const past = [
+    [830, '#b34724', '1'],
+    [950, '#5a6fb0', '2'],
+    [1070, '#b06a2c', '3'],
+  ];
+  for (const [hx, colour, letter] of past) {
+    ctx.strokeStyle = 'rgba(42,33,24,0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(hx, 533);
+    ctx.lineTo(hx, 540);
+    ctx.stroke();
+    drawRosette(ctx, hx, 546, colour, letter);
+  }
+}
+
 export function drawFairScreen(ctx, state) {
   ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1435,6 +1679,7 @@ export function drawFairScreen(ctx, state) {
   const won = classes.filter((c) => c.won);
   text(ctx, `${won.length} OF 6 SHOW CLASSES WON`, 130, y + 70, 12.5, INK, 'left');
   if (won.length > 0) text(ctx, won.map((c) => c.name).join(' · '), 130, y + 90, 12, RUST, 'left');
+  drawFairBand(ctx, fair);
   // The show tent: the six rivals and YOU, on the same morning's numbers.
   ctx.fillStyle = '#fdf6e3';
   ctx.fillRect(724, 246, 426, 224);
@@ -1465,11 +1710,11 @@ export function drawFairScreen(ctx, state) {
   const byIdx = Object.fromEntries(state.fairs.map((f) => [f.fairIdx, f]));
   for (let yr = 0; yr < 6; yr++) {
     const gx = 130 + yr * 172;
-    text(ctx, `YEAR ${yr + 1}`, gx + 68, 566, 10.5, INK, 'center');
+    text(ctx, `YEAR ${yr + 1}`, gx + 68, 576, 10.5, INK, 'center');
     for (let sIdx = 0; sIdx < 4; sIdx++) {
       const fIdx = yr * 4 + sIdx;
       const cx = gx + 18 + sIdx * 34;
-      const cy = 592;
+      const cy = 602;
       const record = byIdx[fIdx];
       if (!record) {
         ctx.strokeStyle = 'rgba(42,33,24,0.3)';
