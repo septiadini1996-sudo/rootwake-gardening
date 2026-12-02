@@ -136,12 +136,17 @@ function text(ctx, str, x, y, size, colour = INK, align = 'left', weight = 'bold
 
 // ---- soil ----
 
-function soilColour(moisture, night = false) {
+// One soil tone at one depth. The moisture number drives the whole scale —
+// dry soil is pale and dusty, wet soil is dark and heavy — and the deeper
+// the cut, the darker and wetter it reads, as a real cut bank does.
+function soilTone(moisture, night, depth) {
   const m = Math.max(0, Math.min(100, moisture)) / 100;
-  if (night) {
-    return `rgb(${Math.round(96 + (52 - 96) * m)},${Math.round(78 + (40 - 78) * m)},${Math.round(66 + (44 - 66) * m)})`;
-  }
-  return `rgb(${Math.round(154 + (86 - 154) * m)},${Math.round(120 + (62 - 120) * m)},${Math.round(80 + (38 - 80) * m)})`;
+  const wet = Math.max(0, Math.min(1, m * (0.8 + depth * 0.4)));
+  const day = [172 - 88 * wet, 138 - 78 * wet, 96 - 60 * wet];
+  const nightTone = [106 - 56 * wet, 86 - 48 * wet, 72 - 30 * wet];
+  const base = night ? nightTone : day;
+  const shade = 1 - depth * 0.15;
+  return `rgb(${Math.round(base[0] * shade)},${Math.round(base[1] * shade)},${Math.round(base[2] * shade)})`;
 }
 
 function darken(hex, f) {
@@ -152,28 +157,43 @@ function darken(hex, f) {
   return `rgb(${r},${g},${b})`;
 }
 
-// One plot's soil face: topsoil band, the moist body, a rocky foot with
-// stones, and the moisture bar at the foot.
-function drawSoilFace(ctx, t, c, moisture, night) {
+// One plot's soil face: a gradient body that darkens with depth and with
+// the plot's own moisture, wavy strata seams, a wet sheen low in the cut
+// where the water sits, the small life of the soil (furrows, seed dots,
+// stones, pebbles, worms), and the moisture bar at the foot.
+function drawSoilFace(ctx, t, c, plot, night) {
   const x = plotX(c);
   const sy = surfaceY(t);
   const soilH = TERRACE_H - AIR_H;
-  ctx.fillStyle = soilColour(moisture, night);
+  const moisture = plot.moisture;
+  const grad = ctx.createLinearGradient(0, sy, 0, sy + soilH);
+  grad.addColorStop(0, soilTone(moisture, night, 0));
+  grad.addColorStop(0.55, soilTone(moisture, night, 0.55));
+  grad.addColorStop(1, soilTone(moisture, night, 1));
+  ctx.fillStyle = grad;
   ctx.fillRect(x, sy, PLOT_W, soilH);
-  ctx.fillStyle = 'rgba(30,20,10,0.35)'; // topsoil
-  ctx.fillRect(x, sy, PLOT_W, 11);
-  ctx.fillStyle = night ? 'rgba(190,180,160,0.13)' : 'rgba(70,52,30,0.18)'; // rocky foot
-  ctx.fillRect(x, sy + soilH - 13, PLOT_W, 13);
-  // Stones, seated by the hash: same stones every frame.
-  for (let i = 0; i < 5; i++) {
-    const sx = x + 18 + hash2(t * 31 + c * 7, i * 3) * (PLOT_W - 40);
-    const syStone = sy + 16 + hash2(i * 11, t * 17 + c) * (soilH - 30);
-    const r = 3.5 + hash2(c * 13, i * 29 + t) * 5;
-    ctx.fillStyle = night ? '#5c5648' : (i % 2 ? '#8d7c66' : '#a08b6d');
+  // The wet sheen: water gathers low, and the wetter the plot the stronger
+  // the blue-dark bloom across its lower half.
+  ctx.fillStyle = night
+    ? `rgba(20,34,66,${0.06 + (moisture / 100) * 0.15})`
+    : `rgba(38,70,110,${0.04 + (moisture / 100) * 0.15})`;
+  ctx.fillRect(x, sy + soilH * 0.45, PLOT_W, soilH * 0.55);
+  // Strata seams where the soil changes its mind.
+  ctx.strokeStyle = night ? 'rgba(12,10,20,0.4)' : 'rgba(60,40,18,0.3)';
+  ctx.lineWidth = 2;
+  for (const f of [0.38, 0.72]) {
     ctx.beginPath();
-    ctx.ellipse(sx, syStone, r, r * 0.68, hash2(i, t) * 1.2, 0, Math.PI * 2);
-    ctx.fill();
+    for (let px = 0; px <= PLOT_W; px += 24) {
+      const py = sy + soilH * f + Math.sin((px + t * 40 + c * 17) * 0.05) * 2.2;
+      if (px === 0) ctx.moveTo(x + px, py); else ctx.lineTo(x + px, py);
+    }
+    ctx.stroke();
   }
+  ctx.fillStyle = 'rgba(30,20,10,0.35)'; // topsoil crust
+  ctx.fillRect(x, sy, PLOT_W, 9);
+  ctx.fillStyle = night ? 'rgba(190,180,160,0.13)' : 'rgba(70,52,30,0.18)'; // rocky foot
+  ctx.fillRect(x, sy + soilH - 12, PLOT_W, 12);
+  drawSoilLife(ctx, t, c, plot, night, x, sy, soilH);
   ctx.strokeStyle = 'rgba(42,33,24,0.35)';
   ctx.lineWidth = 1;
   ctx.strokeRect(x, sy, PLOT_W, soilH);
@@ -182,6 +202,139 @@ function drawSoilFace(ctx, t, c, moisture, night) {
   ctx.fillRect(x + 10, sy + soilH - 11, 74, 7);
   ctx.fillStyle = WATER;
   ctx.fillRect(x + 11, sy + soilH - 10, 72 * (moisture / 100), 5);
+}
+
+// The small life of one plot's soil. An unplanted plot is tilled and
+// waiting: furrow ridges run the whole face and a row of seed dots sleeps
+// in the top furrow. A planted plot gets a worked mound at its crown.
+// Every plot gets stones, pebbles and worms, seated by the hash so they
+// sit in the same place in every frame.
+function drawSoilLife(ctx, t, c, plot, night, x, sy, soilH) {
+  const seedBase = t * 31 + c * 7;
+  const cx = x + PLOT_W / 2;
+  if (!plot.cropId) {
+    ctx.strokeStyle = night ? 'rgba(16,14,26,0.45)' : 'rgba(74,50,22,0.38)';
+    ctx.lineWidth = 3;
+    for (let r = 0; r < 3; r++) {
+      const fy = sy + 17 + r * 15;
+      ctx.beginPath();
+      for (let px = 6; px <= PLOT_W - 6; px += 18) {
+        const py = fy + Math.sin((px + r * 22 + c * 9) * 0.09) * 1.8;
+        if (px === 6) ctx.moveTo(x + px, py); else ctx.lineTo(x + px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = night ? '#cbb98d' : '#3d2c16';
+    for (let d = 0; d < 7; d++) {
+      const dx = x + 30 + d * 36 + hash2(seedBase, d) * 8;
+      ctx.beginPath();
+      ctx.ellipse(dx, sy + 13.5, 3.2, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // The worked mound: a dark collar of turned earth at the plant's foot.
+    ctx.fillStyle = night ? 'rgba(14,12,22,0.35)' : 'rgba(52,34,14,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(cx, sy + 7, 44, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Stones with a lit shoulder, and a scatter of pebbles.
+  for (let i = 0; i < 7; i++) {
+    const sx = x + 16 + hash2(seedBase, i * 3) * (PLOT_W - 34);
+    const syStone = sy + 15 + hash2(i * 11, t * 17 + c) * (soilH - 28);
+    const r = 3 + hash2(c * 13, i * 29 + t) * 5.5;
+    ctx.fillStyle = night ? '#5c5648' : (i % 2 ? '#8d7c66' : '#a89377');
+    ctx.beginPath();
+    ctx.ellipse(sx, syStone, r, r * 0.68, hash2(i, t) * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,235,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(sx - r * 0.3, syStone - r * 0.25, r * 0.4, r * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = night ? '#6a6252' : '#97835f';
+  for (let i = 0; i < 9; i++) {
+    const px = x + 12 + hash2(seedBase + 5, i * 7) * (PLOT_W - 24);
+    const py = sy + 12 + hash2(i * 3, seedBase) * (soilH - 20);
+    ctx.fillRect(px, py, 2.2, 2.2);
+  }
+  // A worm or two, going about their business.
+  const worms = hash2(seedBase, 77) < 0.75 ? 2 : 1;
+  ctx.strokeStyle = night ? '#a87a72' : '#c98a7a';
+  ctx.lineWidth = 2.6;
+  for (let wI = 0; wI < worms; wI++) {
+    const wx = x + 36 + hash2(seedBase + wI * 13, 5) * (PLOT_W - 100);
+    const wy = sy + 26 + hash2(wI * 7, seedBase + 3) * (soilH - 40);
+    ctx.beginPath();
+    ctx.moveTo(wx, wy);
+    ctx.quadraticCurveTo(wx + 7, wy - 5, wx + 14, wy);
+    ctx.quadraticCurveTo(wx + 20, wy + 4, wx + 27, wy - 1);
+    ctx.stroke();
+  }
+}
+
+// The living edge along one plot's surface line: grass tufts, clover,
+// wildflowers and surface pebbles — and, on a plot with nothing planted,
+// the weed sprouts that move in when the gardener doesn't.
+function drawSurfaceDressing(ctx, t, c, planted, night, sy) {
+  const x = plotX(c);
+  const seedBase = t * 41 + c * 11;
+  ctx.strokeStyle = night ? '#3f5a3a' : '#5d9240';
+  ctx.lineWidth = 2;
+  for (let g = 0; g < 5; g++) {
+    const gx = x + 18 + hash2(seedBase, g * 7) * (PLOT_W - 36);
+    const tall = 7 + hash2(g * 3, seedBase) * 6;
+    ctx.beginPath();
+    ctx.moveTo(gx, sy - 1);
+    ctx.lineTo(gx - 3.5, sy - tall);
+    ctx.moveTo(gx + 3, sy - 1);
+    ctx.lineTo(gx + 4.5, sy - tall - 1.5);
+    ctx.moveTo(gx + 6, sy - 1);
+    ctx.lineTo(gx + 9, sy - tall * 0.7);
+    ctx.stroke();
+    if (hash2(c * 19, t * 23 + g) < 0.45) {
+      ctx.fillStyle = ['#b34724', '#e8a33d', '#fdf6e3'][g % 3];
+      ctx.beginPath();
+      ctx.arc(gx + 11, sy - 6, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Clover: three-dot leaves scattered along the line.
+  ctx.fillStyle = night ? '#33502e' : '#6fae4e';
+  for (let i = 0; i < 4; i++) {
+    const clx = x + 26 + hash2(seedBase + 9, i * 5) * (PLOT_W - 52);
+    for (const [dx, dy] of [[0, 0], [-3.4, 1.6], [3.4, 1.6]]) {
+      ctx.beginPath();
+      ctx.arc(clx + dx, sy - 3 + dy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Surface pebbles.
+  ctx.fillStyle = night ? '#4a5878' : '#b3a78f';
+  for (let i = 0; i < 3; i++) {
+    const px = x + 20 + hash2(seedBase + 3, i * 13) * (PLOT_W - 40);
+    ctx.beginPath();
+    ctx.ellipse(px, sy - 2, 3.6, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (!planted) {
+    // Weed sprouts: two bold leaves apiece, taking the empty plot over.
+    ctx.lineWidth = 2;
+    for (let wI = 0; wI < 3; wI++) {
+      const wx = x + 50 + hash2(seedBase + wI * 7, 21) * (PLOT_W - 100);
+      ctx.fillStyle = night ? '#3c6034' : '#55883a';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(wx + s * 5, sy - 6, 6.5, 3.2, s * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = night ? '#3c6034' : '#55883a';
+      ctx.beginPath();
+      ctx.moveTo(wx, sy - 1);
+      ctx.lineTo(wx, sy - 7);
+      ctx.stroke();
+    }
+  }
 }
 
 // The stone course along a surface line: blocks with mortar joints and a
@@ -227,7 +380,7 @@ function drawSkyScene(ctx, state, night) {
   ctx.fillRect(0, 58, VIEW_W, base - 58);
 
   if (night) {
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 130; i++) {
       const sx = hash2(i, 3) * VIEW_W;
       const sy = 62 + hash2(i, 9) * 90;
       ctx.fillStyle = `rgba(255,250,230,${0.35 + hash2(i, 5) * 0.6})`;
@@ -244,39 +397,68 @@ function drawSkyScene(ctx, state, night) {
       ctx.fill();
     }
   } else {
-    // Sun with rays, low at the right.
+    // Sun with a soft halo and rays, low at the right.
+    const halo = ctx.createRadialGradient(880, 156, 8, 880, 156, 52);
+    halo.addColorStop(0, 'rgba(247,201,72,0.5)');
+    halo.addColorStop(1, 'rgba(247,201,72,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(880, 156, 52, 0, Math.PI * 2);
+    ctx.fill();
     ctx.strokeStyle = 'rgba(232,163,61,0.75)';
     ctx.lineWidth = 3;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.4;
       ctx.beginPath();
-      ctx.moveTo(880 + Math.cos(a) * 24, 156 + Math.sin(a) * 24);
-      ctx.lineTo(880 + Math.cos(a) * 31, 156 + Math.sin(a) * 31);
+      ctx.moveTo(880 + Math.cos(a) * 27, 156 + Math.sin(a) * 27);
+      ctx.lineTo(880 + Math.cos(a) * 35, 156 + Math.sin(a) * 35);
       ctx.stroke();
     }
     ctx.fillStyle = '#f7c948';
     ctx.beginPath();
-    ctx.arc(880, 156, 18, 0, Math.PI * 2);
+    ctx.arc(880, 156, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#e8a33d';
     ctx.lineWidth = 3;
     ctx.stroke();
     // Clouds, drifting slowly in play, still in the screenshots.
     const drift = ((state.clockSec ?? 0) * 5) % 1500;
-    for (const [cx0, cy, s] of [[210, 146, 1], [520, 140, 0.75], [690, 150, 0.55]]) {
+    for (const [cx0, cy, s] of [[210, 146, 1], [520, 140, 0.75], [690, 150, 0.55], [1085, 141, 0.8], [345, 160, 0.6]]) {
       const cx = ((cx0 + drift) % 1420) - 70;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      for (const [dx, dy, r] of [[0, 0, 17], [-16, 4, 12], [16, 4, 13], [0, 6, 14]]) {
+      for (const [dx, dy, r] of [[0, 0, 19], [-18, 4, 13], [18, 4, 14], [0, 7, 16]]) {
         ctx.beginPath();
         ctx.arc(cx + dx * s, cy + dy * s, r * s, 0, Math.PI * 2);
         ctx.fill();
       }
     }
+    // Birds, far off over the hills.
+    ctx.strokeStyle = 'rgba(42,33,24,0.55)';
+    ctx.lineWidth = 2;
+    for (const [bx, by, s] of [[298, 148, 1], [352, 139, 0.7], [648, 152, 0.85]]) {
+      ctx.beginPath();
+      ctx.moveTo(bx - 8 * s, by);
+      ctx.quadraticCurveTo(bx - 3.5 * s, by - 5.5 * s, bx, by);
+      ctx.quadraticCurveTo(bx + 3.5 * s, by - 5.5 * s, bx + 8 * s, by);
+      ctx.stroke();
+    }
   }
 
-  // Distant hills, two ridges deep.
+  // Distant hills, two ridges deep, the near one carrying a tree line.
   ridge(ctx, base, 26, night ? '#27324e' : '#a9c79b', 11);
   ridge(ctx, base, 15, night ? '#202a44' : '#84b06f', 47);
+  ctx.fillStyle = night ? '#141d33' : '#5d8a48';
+  for (let i = 0; i < 11; i++) {
+    const tx = 30 + hash2(i, 61) * (VIEW_W - 60);
+    if (!night && tx > 930) continue; // the fair tents hold the right edge
+    const tr = 4.5 + hash2(i, 67) * 4;
+    const ty = base - 13 - hash2(i, 71) * 8;
+    ctx.beginPath();
+    ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+    ctx.arc(tx + tr * 0.9, ty + 1.5, tr * 0.75, 0, Math.PI * 2);
+    ctx.arc(tx - tr * 0.9, ty + 1.5, tr * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
   drawFairTents(ctx, base, night);
 }
 
@@ -346,20 +528,46 @@ function drawFairTents(ctx, base, night) {
       ctx.fillRect(tent.x + tent.w / 2 - 4, base - 16, 8, 10);
     }
   }
+  // Bunting strung apex to apex, sagging between the tents.
+  const apexes = tents.map((tent) => [tent.x + tent.w / 2, base - tent.h - 12]);
+  ctx.strokeStyle = night ? 'rgba(10,12,24,0.7)' : 'rgba(42,33,24,0.6)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < apexes.length - 1; i++) {
+    const [x1, y1] = apexes[i];
+    const [x2, y2] = apexes[i + 1];
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2 + 9;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(mx, my, x2, y2);
+    ctx.stroke();
+    for (let f = 1; f <= 3; f++) {
+      const u = f / 4;
+      const fx = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * mx + u * u * x2;
+      const fy = (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * my + u * u * y2;
+      ctx.fillStyle = night ? '#33406b' : (f % 2 ? RUST : '#e8a33d');
+      ctx.beginPath();
+      ctx.moveTo(fx - 4, fy);
+      ctx.lineTo(fx + 4, fy);
+      ctx.lineTo(fx, fy + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
 }
 
 // ---- plants and roots ----
 
-const STAGE_HEIGHTS = [8, 17, 27, 37, 47];
+const STAGE_HEIGHTS = [10, 22, 35, 48, 61];
 
 export function drawPlant(ctx, crop, stage, ripe, cx, groundY, tagSide = false) {
   if (stage < 0) return;
-  const h = STAGE_HEIGHTS[stage] * (crop.kind === 'tall' ? 1.35 : 1);
+  const h = STAGE_HEIGHTS[stage] * (crop.kind === 'tall' ? 1.3 : 1);
   const topY = groundY - h;
   // Ground shadow first, so the plant sits in the scene.
   ctx.fillStyle = 'rgba(42,33,24,0.18)';
   ctx.beginPath();
-  ctx.ellipse(cx, groundY + 2, 20 + stage * 3, 4.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, groundY + 2, 25 + stage * 4.5, 5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = 4;
   if (crop.kind === 'root') {
@@ -367,10 +575,21 @@ export function drawPlant(ctx, crop, stage, ripe, cx, groundY, tagSide = false) 
     for (let i = -1; i <= 1; i++) {
       ctx.beginPath();
       ctx.moveTo(cx, groundY - 2);
-      ctx.quadraticCurveTo(cx + i * 10, groundY - h * 0.6, cx + i * 16, topY);
+      ctx.quadraticCurveTo(cx + i * 13, groundY - h * 0.6, cx + i * 21, topY);
       ctx.stroke();
     }
-    const bulbR = 5 + stage * 2.4;
+    if (stage >= 3) {
+      // A mature root crop throws two extra blades between the main three.
+      ctx.lineWidth = 3;
+      for (const i of [-0.5, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, groundY - 2);
+        ctx.quadraticCurveTo(cx + i * 13, groundY - h * 0.5, cx + i * 22, groundY - h * 0.78);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 4;
+    }
+    const bulbR = 6 + stage * 3.1;
     ctx.fillStyle = crop.colour;
     ctx.beginPath();
     ctx.ellipse(cx, groundY + bulbR * 0.8, bulbR * 0.72, bulbR, 0, 0, Math.PI * 2);
@@ -396,41 +615,56 @@ export function drawPlant(ctx, crop, stage, ripe, cx, groundY, tagSide = false) 
       const ly = groundY - (h * (i + 1)) / 6;
       ctx.beginPath();
       ctx.moveTo(cx, ly);
-      ctx.quadraticCurveTo(cx - 16, ly - 8, cx - 22, ly + 4);
+      ctx.quadraticCurveTo(cx - 20, ly - 10, cx - 28, ly + 5);
       ctx.moveTo(cx, ly);
-      ctx.quadraticCurveTo(cx + 16, ly - 8, cx + 22, ly + 4);
+      ctx.quadraticCurveTo(cx + 20, ly - 10, cx + 28, ly + 5);
       ctx.stroke();
     }
     if (stage >= 3) {
       ctx.fillStyle = crop.colour;
       ctx.beginPath();
-      ctx.ellipse(cx + 7, topY + 12, 6, 13, 0.4, 0, Math.PI * 2);
+      ctx.ellipse(cx + 8, topY + 14, 7, 15, 0.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = crop.dark;
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      if (stage >= 4) {
+        // A second, younger cob lower on the stalk.
+        ctx.fillStyle = crop.colour;
+        ctx.beginPath();
+        ctx.ellipse(cx - 8, topY + 30, 5.5, 11, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = crop.dark;
+        ctx.stroke();
+      }
     }
   } else if (crop.kind === 'flower') {
     ctx.strokeStyle = crop.leaf;
     ctx.lineWidth = 3;
     for (let i = -1; i <= 1; i++) {
-      const fx = cx + i * 14;
-      const fy = topY + (i === 0 ? 0 : 8);
+      const fx = cx + i * 17;
+      const fy = topY + (i === 0 ? 0 : 9);
       ctx.beginPath();
       ctx.moveTo(cx, groundY);
-      ctx.quadraticCurveTo(cx + i * 6, groundY - h * 0.5, fx, fy);
+      ctx.quadraticCurveTo(cx + i * 7, groundY - h * 0.5, fx, fy);
       ctx.stroke();
       if (stage >= 2) {
         ctx.fillStyle = crop.colour;
         for (let p = 0; p < 6; p++) {
           const a = (p / 6) * Math.PI * 2;
           ctx.beginPath();
-          ctx.ellipse(fx + Math.cos(a) * 6, fy + Math.sin(a) * 6, 5, 5, 0, 0, Math.PI * 2);
+          ctx.ellipse(fx + Math.cos(a) * 7.5, fy + Math.sin(a) * 7.5, 6.5, 6.5, 0, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.fillStyle = '#7a4a12';
         ctx.beginPath();
-        ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+        ctx.arc(fx, fy, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (stage === 1) {
+        // Tight buds before the bloom opens.
+        ctx.fillStyle = crop.dark;
+        ctx.beginPath();
+        ctx.arc(fx, fy + 3, 3.6, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -442,40 +676,41 @@ export function drawPlant(ctx, crop, stage, ripe, cx, groundY, tagSide = false) 
     ctx.moveTo(cx, groundY);
     ctx.lineTo(cx, groundY - h * 0.45);
     ctx.stroke();
-    const leaves = 3 + stage * 2;
+    const leaves = 4 + stage * 2;
     for (const [fill, shrink] of [[darken(crop.leaf, 0.8), 1], [crop.leaf, 0.72]]) {
       ctx.fillStyle = fill;
       for (let i = 0; i < leaves; i++) {
         const a = Math.PI * (0.15 + (0.7 * i) / Math.max(1, leaves - 1));
-        const rx = (9 + stage * 1.6) * shrink;
-        const ry = (5 + stage) * shrink;
-        const lx = cx - Math.cos(a) * (10 + stage * 4) * shrink;
+        const rx = (12 + stage * 2.4) * shrink;
+        const ry = (6.5 + stage * 1.3) * shrink;
+        const lx = cx - Math.cos(a) * (13 + stage * 5) * shrink;
         const ly = groundY - h * 0.45 - Math.sin(a) * h * 0.5 * shrink;
         ctx.beginPath();
         ctx.ellipse(lx, ly, rx, ry, a, 0, Math.PI * 2);
         ctx.fill();
         ctx.beginPath();
-        ctx.ellipse(cx + Math.cos(a) * (10 + stage * 4) * shrink, ly, rx, ry, -a, 0, Math.PI * 2);
+        ctx.ellipse(cx + Math.cos(a) * (13 + stage * 5) * shrink, ly, rx, ry, -a, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     if (crop.kind === 'fruit' && stage >= 3) {
-      const fruits = stage - 1;
+      // An abundant bush: more fruit as it matures, hung at two heights.
+      const fruits = stage + 1;
       for (let i = 0; i < fruits; i++) {
-        const fx = cx + (i - (fruits - 1) / 2) * 18;
-        const fy = groundY - h * 0.55;
+        const fx = cx + (i - (fruits - 1) / 2) * 19;
+        const fy = groundY - h * (i % 2 === 0 ? 0.55 : 0.38);
         ctx.fillStyle = crop.colour;
         ctx.beginPath();
-        ctx.arc(fx, fy, 7, 0, Math.PI * 2);
+        ctx.arc(fx, fy, 8.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.35)';
         ctx.beginPath();
-        ctx.arc(fx - 2, fy - 2, 2.4, 0, Math.PI * 2);
+        ctx.arc(fx - 2.5, fy - 2.5, 2.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = crop.dark;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(fx, fy, 7, 0, Math.PI * 2);
+        ctx.arc(fx, fy, 8.5, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -495,41 +730,90 @@ export function drawPlant(ctx, crop, stage, ripe, cx, groundY, tagSide = false) 
   }
 }
 
+// One planted plot's whole root system: a shaded taproot with a lit spine,
+// three tiers of laterals with root hairs, tip rootlets, and the sim's own
+// reaches — the feelers the night resolution stretches toward a neighbour.
+// The bigger the crop above ground, the deeper and wider the system below.
+function drawRootSystem(ctx, plot, cx, sy, night) {
+  const stage = growthStage(plot);
+  const main = night ? '#d8c49a' : '#5d4128';
+  const shade = night ? '#9a7f52' : '#3f2c18';
+  const depth = 27 + stage * 6.5;
+  const spread = 17 + stage * 7;
+  // Laterals first: they sit behind the taproot.
+  for (const side of [-1, 1]) {
+    for (let lvl = 0; lvl < 3; lvl++) {
+      const y0 = sy + 9 + lvl * (depth / 3.4);
+      const len = spread * (1 - lvl * 0.16);
+      ctx.strokeStyle = shade;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, y0);
+      ctx.quadraticCurveTo(cx + side * len * 0.55, y0 + 5, cx + side * len, y0 + 10 + lvl * 2);
+      ctx.stroke();
+      // Root hairs along the lateral.
+      ctx.lineWidth = 1.1;
+      for (let hh = 1; hh <= 3; hh++) {
+        const hx = cx + side * len * (hh / 3.6);
+        const hy = y0 + 4 + hh * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(hx + side * 2, hy + 4.5);
+        ctx.stroke();
+      }
+    }
+  }
+  // The taproot: a dark pass for the body, a lit pass for the spine.
+  ctx.strokeStyle = shade;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(cx, sy + 1);
+  ctx.quadraticCurveTo(cx - 3, sy + depth * 0.55, cx + 1, sy + depth);
+  ctx.stroke();
+  ctx.strokeStyle = main;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(cx, sy + 1);
+  ctx.quadraticCurveTo(cx - 3, sy + depth * 0.55, cx + 1, sy + depth);
+  ctx.stroke();
+  ctx.lineWidth = 1.6;
+  for (const side of [-1, 0, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + 1, sy + depth);
+    ctx.lineTo(cx + 1 + side * 7, sy + depth + 6);
+    ctx.stroke();
+  }
+  // The reaches: the sim's reachL / reachR, drawn as forking feelers whose
+  // length is exactly the reach the night maths works with.
+  ctx.strokeStyle = main;
+  const reachLen = (PLOT_W / 2) * 0.92;
+  for (const [reach, side] of [[plot.reachL, -1], [plot.reachR, 1]]) {
+    if (reach <= 0) continue;
+    const ex = cx + side * ((reachLen * reach) / 100);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx, sy + 24);
+    ctx.quadraticCurveTo(cx + side * ((reachLen * reach) / 200), sy + 32, ex, sy + 24);
+    ctx.stroke();
+    if (reach > 40) {
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ex - side * 7, sy + 25);
+      ctx.lineTo(ex + side * 3, sy + 18);
+      ctx.moveTo(ex - side * 7, sy + 25);
+      ctx.lineTo(ex + side * 3, sy + 31);
+      ctx.stroke();
+    }
+  }
+}
+
 function drawRoots(ctx, state, night) {
   for (let t = 0; t < TERRACES; t++) {
     const sy = surfaceY(t);
     for (let c = 0; c < PLOTS_PER_TERRACE; c++) {
       const plot = plotAt(state, t, c);
       if (!plot.cropId) continue;
-      const cx = plotX(c) + PLOT_W / 2;
-      ctx.strokeStyle = night ? '#d8c49a' : '#5d4128';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, sy + 2);
-      ctx.quadraticCurveTo(cx - 6, sy + 24, cx - 15, sy + 42);
-      ctx.moveTo(cx, sy + 2);
-      ctx.quadraticCurveTo(cx + 6, sy + 24, cx + 15, sy + 42);
-      ctx.moveTo(cx, sy + 2);
-      ctx.lineTo(cx, sy + 38);
-      ctx.moveTo(cx - 15, sy + 42);
-      ctx.lineTo(cx - 22, sy + 50);
-      ctx.moveTo(cx + 15, sy + 42);
-      ctx.lineTo(cx + 22, sy + 50);
-      ctx.stroke();
-      ctx.lineWidth = 4;
-      const reachLen = (PLOT_W / 2) * 0.92;
-      if (plot.reachL > 0) {
-        ctx.beginPath();
-        ctx.moveTo(cx, sy + 24);
-        ctx.quadraticCurveTo(cx - (reachLen * plot.reachL) / 200, sy + 32, cx - (reachLen * plot.reachL) / 100, sy + 24);
-        ctx.stroke();
-      }
-      if (plot.reachR > 0) {
-        ctx.beginPath();
-        ctx.moveTo(cx, sy + 24);
-        ctx.quadraticCurveTo(cx + (reachLen * plot.reachR) / 200, sy + 32, cx + (reachLen * plot.reachR) / 100, sy + 24);
-        ctx.stroke();
-      }
+      drawRootSystem(ctx, plot, plotX(c) + PLOT_W / 2, sy, night);
     }
     for (let c = 0; c < PLOTS_PER_TERRACE - 1; c++) {
       if (!state.bridges[t][c]) continue;
@@ -567,46 +851,100 @@ function drawRoots(ctx, state, night) {
 
 // ---- the gardener ----
 
-// The gardener stands on the top terrace by the fair tents, can in hand.
-// In the day screenshot she is mid-pour over the last plot of the terrace.
+// The gardener stands IN the top terrace, between the beet and onion beds,
+// can tilted in both hands. In the day screenshot she is mid-pour: the
+// water leaves the spout in bright arcs and lands on the beet plot.
 export function drawGardener(ctx, state) {
   const feet = surfaceY(0);
-  const x = 1152;
+  const x = 905;
   const pouring = state.pouring === true;
+  // Ground shadow, so she stands on the terrace and not on the picture.
+  ctx.fillStyle = 'rgba(42,33,24,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(x, feet + 3, 36, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
   // Boots and legs.
   ctx.fillStyle = INK;
-  ctx.fillRect(x - 13, feet - 16, 10, 16);
-  ctx.fillRect(x + 4, feet - 16, 10, 16);
+  ctx.fillRect(x - 17, feet - 13, 13, 13);
+  ctx.fillRect(x + 5, feet - 13, 13, 13);
   ctx.fillStyle = '#4a5a74';
-  ctx.fillRect(x - 12, feet - 38, 9, 24);
-  ctx.fillRect(x + 3, feet - 38, 9, 24);
-  // Torso: rust overalls over a cream shirt.
+  ctx.fillRect(x - 15, feet - 40, 11, 29);
+  ctx.fillRect(x + 4, feet - 40, 11, 29);
+  // Torso: rust overalls over a cream shirt, one strap line.
   ctx.fillStyle = RUST;
-  ctx.fillRect(x - 14, feet - 72, 28, 38);
+  ctx.fillRect(x - 17, feet - 80, 34, 44);
   ctx.fillStyle = PAPER;
-  ctx.fillRect(x - 14, feet - 72, 28, 10);
+  ctx.fillRect(x - 17, feet - 80, 34, 12);
+  ctx.fillStyle = 'rgba(42,33,24,0.25)';
+  ctx.fillRect(x - 2, feet - 68, 4, 30);
   // Head and straw hat.
   ctx.fillStyle = '#e8b48c';
   ctx.beginPath();
-  ctx.arc(x, feet - 84, 11, 0, Math.PI * 2);
+  ctx.arc(x, feet - 93, 13, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#e8c96a';
   ctx.beginPath();
-  ctx.ellipse(x, feet - 92, 21, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, feet - 103, 25, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.ellipse(x, feet - 97, 11, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, feet - 109, 13, 8, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = RUST;
-  ctx.fillRect(x - 11, feet - 95, 22, 3.4);
-  // Arm reaching down to the can.
+  ctx.fillRect(x - 13, feet - 106, 26, 4);
+  // Far arm, resting at her side.
   ctx.strokeStyle = '#e8b48c';
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.moveTo(x + 10, feet - 66);
-  ctx.quadraticCurveTo(x + 26, feet - 52, x + 30, feet - 38);
+  ctx.moveTo(x + 14, feet - 72);
+  ctx.quadraticCurveTo(x + 24, feet - 54, x + 20, feet - 38);
   ctx.stroke();
-  drawWateringCan(ctx, x + 40, feet - 34, pouring);
+  // Near arm reaching down-left to the can's handle.
+  ctx.beginPath();
+  ctx.moveTo(x - 12, feet - 72);
+  ctx.quadraticCurveTo(x - 32, feet - 64, x - 44, feet - 54);
+  ctx.stroke();
+  // The can, flipped spout-left and tilted over the beet plot.
+  ctx.save();
+  ctx.translate(x - 54, feet - 46);
+  ctx.scale(-0.88, 0.88);
+  drawWateringCan(ctx, 0, 0, false);
+  ctx.restore();
+  if (pouring) drawPour(ctx, x - 96, feet - 22);
+}
+
+// The pour itself: three bright arcs out of the spout, droplets mid-fall,
+// a splash where the water lands, and the wet sheen it leaves behind.
+function drawPour(ctx, sx, sy) {
+  const landX = sx - 6;
+  const landY = surfaceY(0) + 1;
+  ctx.strokeStyle = WATER;
+  for (let i = 0; i < 3; i++) {
+    ctx.lineWidth = 2.6 - i * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(sx + i * 3, sy + i * 2);
+    ctx.quadraticCurveTo(sx - 2 + i * 3, (sy + landY) / 2, landX + i * 4, landY - 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = WATER;
+  for (let i = 0; i < 6; i++) {
+    const dx = sx - 8 + hash2(i, 41) * 20;
+    const dy = sy + 8 + hash2(i, 43) * (landY - sy - 14);
+    ctx.beginPath();
+    ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = WATER;
+  ctx.lineWidth = 2;
+  for (const d of [-9, -4, 1, 6, 11]) {
+    ctx.beginPath();
+    ctx.moveTo(landX + d, landY - 1);
+    ctx.lineTo(landX + d * 1.5, landY - 7);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(63,127,191,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(landX + 2, landY + 3, 26, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 export function drawWateringCan(ctx, x, y, pouring) {
@@ -685,25 +1023,8 @@ export function drawGarden(ctx, state, night = false) {
       ctx.stroke();
     }
     for (let c = 0; c < PLOTS_PER_TERRACE; c++) {
-      drawSoilFace(ctx, t, c, plotAt(state, t, c).moisture, night);
-      // Grass tufts and tiny wildflowers along the surface.
-      ctx.strokeStyle = night ? '#3f5a3a' : '#5d9240';
-      ctx.lineWidth = 2;
-      for (let g = 0; g < 3; g++) {
-        const gx = plotX(c) + 24 + hash2(t * 13 + c * 3, g * 7) * (PLOT_W - 48);
-        ctx.beginPath();
-        ctx.moveTo(gx, sy - 1);
-        ctx.lineTo(gx - 3, sy - 8);
-        ctx.moveTo(gx + 4, sy - 1);
-        ctx.lineTo(gx + 5, sy - 9);
-        ctx.stroke();
-        if (hash2(c * 19, t * 23 + g) < 0.4) {
-          ctx.fillStyle = ['#b34724', '#e8a33d', '#fdf6e3'][g % 3];
-          ctx.beginPath();
-          ctx.arc(gx + 9, sy - 6, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      drawSoilFace(ctx, t, c, plotAt(state, t, c), night);
+      drawSurfaceDressing(ctx, t, c, plotAt(state, t, c).cropId !== null, night, sy);
     }
     drawStoneCourse(ctx, t, night);
     text(ctx, `${t + 1}`, 9, bandY + 52, 15, night ? '#8fa0c8' : '#6e5f45', 'center');
@@ -895,25 +1216,52 @@ export function drawCatalogueScreen(ctx, state) {
 }
 
 function drawPlantIcon(ctx, crop, cx, cy) {
+  // A pocket edition of the real plant: a stem, two-tone leaves, and the
+  // crop's own colour worn the way the crop wears it — bulb, bloom or fruit.
+  ctx.strokeStyle = darken(crop.leaf, 0.8);
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + 12);
+  ctx.lineTo(cx, cy - 2);
+  ctx.stroke();
+  for (const [fill, shrink] of [[darken(crop.leaf, 0.85), 1], [crop.leaf, 0.7]]) {
+    ctx.fillStyle = fill;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + s * 7 * shrink, cy - 4 * shrink, 7.5 * shrink, 4 * shrink, s * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + s * 4 * shrink, cy - 11 * shrink, 6 * shrink, 3.4 * shrink, s * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.fillStyle = crop.colour;
   ctx.strokeStyle = crop.dark;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.beginPath();
-  ctx.arc(cx - 4, cy - 4, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = crop.leaf;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 10);
-  ctx.quadraticCurveTo(cx - 8, cy - 22, cx - 12, cy - 24);
-  ctx.moveTo(cx, cy - 10);
-  ctx.quadraticCurveTo(cx + 8, cy - 22, cx + 12, cy - 24);
-  ctx.stroke();
+  ctx.lineWidth = 1.6;
+  if (crop.kind === 'root') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 13, 6.5, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (crop.kind === 'flower') {
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * 4.6, cy - 15 + Math.sin(a) * 4.6, 3.8, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#7a4a12';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 15, 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    for (const dx of [-5, 4]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy - 6 + (dx > 0 ? 3 : 0), 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
 }
 
 export function drawFairScreen(ctx, state) {
@@ -998,7 +1346,7 @@ function drawGardenBackdrop(ctx, state) {
   ctx.fillRect(GARDEN_X, TERRACE_Y, PLOT_W * PLOTS_PER_TERRACE + PLOT_GAP * (PLOTS_PER_TERRACE - 1), TERRACE_H * TERRACES);
   for (let t = 0; t < TERRACES; t++) {
     for (let c = 0; c < PLOTS_PER_TERRACE; c++) {
-      drawSoilFace(ctx, t, c, 55, false);
+      drawSoilFace(ctx, t, c, { cropId: null, moisture: 55 }, false);
     }
     drawStoneCourse(ctx, t, false);
   }
