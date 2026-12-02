@@ -1,0 +1,47 @@
+# ROOTWAKE — the garden that grows underground
+
+[![make.fun](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![rank](https://make.fun/badge/best-gardening-game-20261201-2200/septiadini1996-sudo/rootwake-gardening/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![reward](https://make.fun/badge/best-gardening-game-20261201-2200/septiadini1996-sudo/rootwake-gardening/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+
+An entry for make.fun's [Make the best gardening game](https://make.fun/bounty/best-gardening-game-20261201-2200) bounty.
+
+ROOTWAKE is a side-view cutaway terraced garden. Above ground: 5 terraces,
+20 plots, 12 crops in 5 growth stages each. Below ground — the half of the
+screen most gardening games never show — soil moisture, and roots. By day you
+plant, water, prune and harvest with 8 daylight actions. By night the roots
+grow toward moisture and link neighbouring crops into named combos: 8 named
+root links (EMBER & MOON, SUN LADDER, INDIGO SHADE…) pay bonuses at harvest
+and at the season fairs. The campaign runs 4 seasons × 7 days = 28 days, with
+a graded fair (D to S) at every season's end, 6 weathers that really change
+the soil, and a forecast that tells you tomorrow's cost in numbers.
+
+## Play it
+
+```sh
+node serve.ts          # serves game/ at http://localhost:8080
+```
+
+Open the address in desktop Chrome. No build step, no network: every file
+the game loads is under `game/`. Click a seed, then a plot; keys 1–4 pick a
+tool, Space ends the day, A opens the almanac.
+
+## Hand it in
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+`main.ts` copies `game/` and `screenshots/` to the output directory and
+writes `dossier.json` with the kit's vendored `buildDossier`
+(`vendor/makefun-game.ts`, the kit's copy, unchanged).
+
+## Layout
+
+- `game/index.html` — the page; `game/src/` — the game, one job per file:
+  `crops.js` (the catalogue and named link pairs), `garden.js` (state,
+  actions, fairs), `night.js` (the night resolution and forecasts),
+  `render.js` (all drawing), `shots.js` (the screenshot states),
+  `main.js` (input and the turn of a day).
+- `screenshots/` — the four judged frames, real renders of the game's own
+  `?shot=` states (see `shots.json`).
