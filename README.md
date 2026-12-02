@@ -6,15 +6,24 @@
 
 An entry for make.fun's [Make the best gardening game](https://make.fun/bounty/best-gardening-game-20261201-2200) bounty.
 
-ROOTWAKE is a side-view cutaway terraced garden. Above ground: 5 terraces,
-20 plots, 12 crops in 5 growth stages each. Below ground — the half of the
-screen most gardening games never show — soil moisture, and roots. By day you
-plant, water, prune and harvest with 8 daylight actions. By night the roots
-grow toward moisture and link neighbouring crops into named combos: 8 named
-root links (EMBER & MOON, SUN LADDER, INDIGO SHADE…) pay bonuses at harvest
-and at the season fairs. The campaign runs 4 seasons × 7 days = 28 days, with
-a graded fair (D to S) at every season's end, 6 weathers that really change
-the soil, and a forecast that tells you tomorrow's cost in numbers.
+ROOTWAKE is a side-view cutaway terraced garden. Above ground: 5 named
+terraces (EMBER LEDGE, KETTLE STEP, FERN BEND, LOAM DEEP, TOAD HOLLOW),
+40 plots, 48 crops in 5 growth stages each — 240 drawn stages, every crop
+with its own watering preference the night maths honours. Below ground —
+the half of the screen most gardening games never show — soil moisture,
+and roots. By day you plant, water, prune and harvest with 8 daylight
+actions. By night the roots grow toward moisture and link neighbouring
+crops into named combos: 12 named root links (EMBER & MOON, SUN LADDER,
+INDIGO SHADE…) pay bonuses at harvest and at the fairs, while 6 pests
+(ROOT APHID, FIELD MICE, CROWS, SLUGS, MOLE, CATERPILLARS) do real damage
+the forecast warns you about in numbers. The campaign runs 6 years ×
+4 seasons × 7 days = 168 days, with a named, graded fair (D to S) at every
+season's end — 24 fairs against 6 rival gardeners, each fair tripling two
+named crops, paying out the pantry jar, judging 6 show classes and keeping
+a rosette record of all six years. 10 tools in the almanac shop (CLOCHE,
+MULCH, TRELLIS, SCARECROW, DEEP CAN, COMPOST HEAP, ROOT TONIC, STONE
+LINING, BEEHIVE, LANTERN) change the night maths for good once bought,
+and 6 weathers really change the soil.
 
 ## Play it
 

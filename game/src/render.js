@@ -7,11 +7,13 @@
 
 import { CROPS, CROP_BY_ID, LINK_PAIRS } from './crops.js';
 import {
-  DAYS_PER_SEASON, PLOTS_PER_TERRACE, SEASONS, TERRACES,
-  WEATHER_BY_ID, countBridges, countComboLinks, countPlanted, countRipe,
-  globalDay, growthStage, isRipe, linksOf, plotAt,
+  CAMPAIGN_DAYS, DAYS_PER_SEASON, FAIR_COUNT, PLOTS_PER_TERRACE, SEASONS,
+  TERRACES, TERRACE_NAMES, TOOLS, WEATHER_BY_ID, actionsPerDay, countBridges,
+  countComboLinks, countPlanted, countRipe, fairBonusCrops, fairIndexOf,
+  fairName, fairRequirement, globalDay, growthStage, isRipe, linksOf,
+  ownsTool, plotAt, showClasses,
 } from './garden.js';
-import { forecastLine, tonightLine } from './night.js';
+import { forecastLine, pestLine, tonightLine } from './night.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 800;
@@ -35,7 +37,7 @@ function hash2(a, b) {
 
 // ---- garden geometry (shared with the input handlers in main.js) ----
 export const GARDEN_X = 20;
-export const PLOT_W = 298;
+export const PLOT_W = 141;
 export const PLOT_GAP = 16;
 export const TERRACE_Y = 150;
 export const TERRACE_H = 100;
@@ -57,16 +59,19 @@ export function hitPlot(x, y) {
   return null;
 }
 
-// Bottom-bar geometry: seed cards (2 rows of 6) on the left, tools right.
+// Bottom-bar geometry: seed cards (2 rows of 6, one page of the 48-crop
+// shelf) on the left, tools right.
 export const SEED_X = 20;
 export const SEED_Y = 684;
 export const SEED_W = 118;
 export const SEED_H = 38;
+export const SEEDS_PER_PAGE = 12;
 export function seedRect(i) {
   const row = Math.floor(i / 6);
   const col = i % 6;
   return { x: SEED_X + col * (SEED_W + 6), y: SEED_Y + row * (SEED_H + 8), w: SEED_W, h: SEED_H };
 }
+export const SEED_PAGE_BTN = { x: 566, y: 661, w: 172, h: 20 };
 export const BUTTONS = {
   toolPlant:   { x: 776,  y: 684, w: 108, h: 38, label: 'PLANT' },
   toolWater:   { x: 892,  y: 684, w: 108, h: 38, label: 'WATER' },
@@ -75,7 +80,7 @@ export const BUTTONS = {
   almanac:     { x: 776,  y: 730, w: 150, h: 38, label: 'ALMANAC' },
   endDay:      { x: 1094, y: 730, w: 166, h: 38, label: 'END DAY ▸' },
   dawn:        { x: 1030, y: 730, w: 230, h: 44, label: 'DAWN — NEXT DAY ▸' },
-  fairNext:    { x: 490,  y: 660, w: 300, h: 52, label: 'TO THE NEXT SEASON ▸' },
+  fairNext:    { x: 490,  y: 678, w: 300, h: 52, label: 'TO THE NEXT SEASON ▸' },
   start:       { x: 490,  y: 640, w: 300, h: 56, label: 'START THE CAMPAIGN ▸' },
   again:       { x: 490,  y: 668, w: 300, h: 52, label: 'PLAY AGAIN ▸' },
   back:        { x: 1030, y: 730, w: 230, h: 44, label: 'BACK TO THE GARDEN ▸' },
@@ -142,7 +147,7 @@ function text(ctx, str, x, y, size, colour = INK, align = 'left', weight = 'bold
 function soilTone(moisture, night, depth) {
   const m = Math.max(0, Math.min(100, moisture)) / 100;
   const wet = Math.max(0, Math.min(1, m * (0.8 + depth * 0.4)));
-  const day = [172 - 88 * wet, 138 - 78 * wet, 96 - 60 * wet];
+  const day = [188 - 88 * wet, 148 - 78 * wet, 102 - 60 * wet];
   const nightTone = [106 - 56 * wet, 86 - 48 * wet, 72 - 30 * wet];
   const base = night ? nightTone : day;
   const shade = 1 - depth * 0.15;
@@ -372,9 +377,10 @@ function drawSkyScene(ctx, state, night) {
     grad.addColorStop(0, '#141b31');
     grad.addColorStop(1, '#33406b');
   } else {
-    grad.addColorStop(0, '#8ec9e8');
-    grad.addColorStop(0.7, '#c4e5ef');
-    grad.addColorStop(1, '#eef3d4');
+    // A warm peach-cream sky: dawn honey at the top, pale gold at the beds.
+    grad.addColorStop(0, '#f9c784');
+    grad.addColorStop(0.55, '#fbe3ae');
+    grad.addColorStop(1, '#fdf3d0');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 58, VIEW_W, base - 58);
@@ -445,9 +451,9 @@ function drawSkyScene(ctx, state, night) {
   }
 
   // Distant hills, two ridges deep, the near one carrying a tree line.
-  ridge(ctx, base, 26, night ? '#27324e' : '#a9c79b', 11);
-  ridge(ctx, base, 15, night ? '#202a44' : '#84b06f', 47);
-  ctx.fillStyle = night ? '#141d33' : '#5d8a48';
+  ridge(ctx, base, 26, night ? '#27324e' : '#b5cf8e', 11);
+  ridge(ctx, base, 15, night ? '#202a44' : '#8fb573', 47);
+  ctx.fillStyle = night ? '#141d33' : '#679c4a';
   for (let i = 0; i < 11; i++) {
     const tx = 30 + hash2(i, 61) * (VIEW_W - 60);
     if (!night && tx > 930) continue; // the fair tents hold the right edge
@@ -856,7 +862,7 @@ function drawRoots(ctx, state, night) {
 // water leaves the spout in bright arcs and lands on the beet plot.
 export function drawGardener(ctx, state) {
   const feet = surfaceY(0);
-  const x = 905;
+  const x = 954;
   const pouring = state.pouring === true;
   // Ground shadow, so she stands on the terrace and not on the picture.
   ctx.fillStyle = 'rgba(42,33,24,0.22)';
@@ -909,7 +915,7 @@ export function drawGardener(ctx, state) {
   ctx.scale(-0.88, 0.88);
   drawWateringCan(ctx, 0, 0, false);
   ctx.restore();
-  if (pouring) drawPour(ctx, x - 96, feet - 22);
+  if (pouring) drawPour(ctx, x - 84, feet - 22);
 }
 
 // The pour itself: three bright arcs out of the spout, droplets mid-fall,
@@ -1028,6 +1034,8 @@ export function drawGarden(ctx, state, night = false) {
     }
     drawStoneCourse(ctx, t, night);
     text(ctx, `${t + 1}`, 9, bandY + 52, 15, night ? '#8fa0c8' : '#6e5f45', 'center');
+    // The terrace's own name, lettered on its air band.
+    text(ctx, TERRACE_NAMES[t], GARDEN_X + 6, bandY + 13, 10.5, night ? '#8fa0c8' : 'rgba(42,33,24,0.62)', 'left');
   }
   drawRoots(ctx, state, night);
   for (let t = 0; t < TERRACES; t++) {
@@ -1048,48 +1056,73 @@ export function drawHUD(ctx, state, night = false) {
   ctx.fillStyle = 'rgba(232,163,61,0.85)';
   ctx.fillRect(0, 55, VIEW_W, 3);
   text(ctx, 'ROOTWAKE', 20, 29, 26, PAPER, 'left');
-  const dayLabel = `${SEASONS[state.seasonIndex]} · DAY ${globalDay(state)} OF 28`;
-  text(ctx, dayLabel, 196, 29, 19, PAPER, 'left');
-  // The season calendar: 4 seasons x 7 day pips, fair day ringed in gold.
-  let px = 478;
+  const dayLabel = `YEAR ${state.yearIndex + 1} · ${SEASONS[state.seasonIndex]} · DAY ${globalDay(state)} OF ${CAMPAIGN_DAYS}`;
+  text(ctx, dayLabel, 196, 29, 16.5, PAPER, 'left');
+  // The year calendar: 4 seasons x 7 day pips, fair day ringed in gold.
+  let px = 486;
   for (let s = 0; s < SEASONS.length; s++) {
     for (let d = 1; d <= DAYS_PER_SEASON; d++) {
-      const cx = px + (d - 1) * 13;
+      const cx = px + (d - 1) * 12;
       const isNow = s === state.seasonIndex && d === state.dayInSeason;
       const isPast = s < state.seasonIndex || (s === state.seasonIndex && d < state.dayInSeason);
       ctx.beginPath();
-      ctx.arc(cx, 29, isNow ? 7.5 : 5.5, 0, Math.PI * 2);
+      ctx.arc(cx, 29, isNow ? 7 : 5, 0, Math.PI * 2);
       ctx.fillStyle = isNow ? RUST : isPast ? '#c9b995' : 'rgba(247,236,212,0.3)';
       ctx.fill();
       if (d === DAYS_PER_SEASON) {
         ctx.strokeStyle = '#e8a33d';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(cx, 29, 9.5, 0, Math.PI * 2);
+        ctx.arc(cx, 29, 9, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
-    px += 7 * 13 + 12;
+    px += 7 * 12 + 11;
   }
+  // The tool chips: one square per tool, gold and lettered while it stands
+  // in the garden, a dim outline while it still waits in the catalogue.
+  TOOLS.forEach((tool, i) => {
+    const x = 876 + i * 19;
+    const owned = ownsTool(state, tool.id);
+    ctx.fillStyle = owned ? '#e8a33d' : 'rgba(247,236,212,0.08)';
+    ctx.fillRect(x, 20, 17, 17);
+    ctx.strokeStyle = owned ? INK : 'rgba(247,236,212,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, 20, 17, 17);
+    if (owned) text(ctx, tool.glyph, x + 8.5, 29.5, 10.5, INK, 'center');
+  });
   const weather = WEATHER_BY_ID[state.weatherTodayId];
-  text(ctx, `${state.money}p`, 1006, 29, 22, '#f5cd4e', 'right');
-  text(ctx, `CANS ${state.cans}`, 1104, 29, 16, PAPER, 'right');
-  text(ctx, weather.name, 1262, 29, 16, night ? '#aebadd' : '#bfe0ee', 'right');
+  text(ctx, `${state.money}p`, 1136, 20, 17, '#f5cd4e', 'right');
+  text(ctx, `CANS ${state.cans}`, 1136, 43, 12.5, PAPER, 'right');
+  text(ctx, weather.name, 1262, 29, 15, night ? '#aebadd' : '#bfe0ee', 'right');
 }
 
 // The headline ribbon floats over the sky: it teaches the game in one line,
-// then quotes tonight's root-work and tomorrow's weather, both computed.
+// then quotes tonight's root-work and pest, tomorrow's weather, and the
+// coming fair's tripled crops — every line computed from the beds.
 export function drawHeadline(ctx, state) {
-  panel(ctx, 12, 62, 1256, 64, PAPER);
-  text(ctx, 'BY DAY YOU TEND THE LEAVES — BY NIGHT THE ROOTS LINK NEIGHBOURS INTO COMBOS', 26, 80, 17, INK, 'left');
-  text(ctx, tonightLine(state), 26, 99, 13, RUST, 'left');
-  text(ctx, forecastLine(state), 26, 117, 13, INK, 'left');
+  panel(ctx, 12, 62, 1256, 84, PAPER);
+  text(ctx, 'BY DAY YOU TEND THE LEAVES — BY NIGHT THE ROOTS LINK NEIGHBOURS INTO COMBOS', 26, 79, 16.5, INK, 'left');
+  text(ctx, `${tonightLine(state)} · ${pestLine(state)}`, 26, 97, 12.5, RUST, 'left');
+  text(ctx, forecastLine(state), 26, 114, 12.5, INK, 'left');
+  const fairIdx = fairIndexOf(state);
+  const bonus = fairBonusCrops(fairIdx);
+  const daysLeft = DAYS_PER_SEASON - state.dayInSeason;
+  const when = daysLeft === 0 ? 'TODAY' : daysLeft === 1 ? 'TOMORROW' : `IN ${daysLeft} DAYS`;
+  text(ctx, `THE ${fairName(fairIdx)} IS ${when} — ${bonus[0].name.toUpperCase()} & ${bonus[1].name.toUpperCase()} TRIPLE AT THE FAIR`, 26, 131, 12.5, RUST, 'left');
 }
 
 export function drawBottomBar(ctx, state) {
   panel(ctx, 12, 658, 1256, 134, PAPER_DARK);
   text(ctx, 'SEED SHELF — PICK A SEED, THEN CLICK A PLOT', 24, 672, 12, INK, 'left');
-  CROPS.forEach((crop, i) => {
+  const pageCount = Math.ceil(CROPS.length / SEEDS_PER_PAGE);
+  const page = Math.min(state.seedPage ?? 0, pageCount - 1);
+  ctx.fillStyle = PAPER;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(SEED_PAGE_BTN.x, SEED_PAGE_BTN.y, SEED_PAGE_BTN.w, SEED_PAGE_BTN.h);
+  text(ctx, `PAGE ${page + 1} OF ${pageCount} — MORE SEEDS ▸`, SEED_PAGE_BTN.x + SEED_PAGE_BTN.w / 2, SEED_PAGE_BTN.y + 11, 11, RUST, 'center');
+  CROPS.slice(page * SEEDS_PER_PAGE, page * SEEDS_PER_PAGE + SEEDS_PER_PAGE).forEach((crop, i) => {
     const r = seedRect(i);
     const selected = state.tool === 'plant' && state.seedId === crop.id;
     ctx.fillStyle = 'rgba(42,33,24,0.2)';
@@ -1106,7 +1139,7 @@ export function drawBottomBar(ctx, state) {
     ctx.strokeStyle = crop.dark;
     ctx.lineWidth = 1;
     ctx.strokeRect(r.x + 6, r.y + 7, 16, 24);
-    text(ctx, crop.name.split(' ')[1].toUpperCase(), r.x + 28, r.y + 13, 12, INK, 'left');
+    text(ctx, crop.name.split(' ').slice(1).join(' ').toUpperCase(), r.x + 28, r.y + 13, 11, INK, 'left');
     text(ctx, `${crop.seed}p · ${crop.ripeDays}d`, r.x + 28, r.y + 29, 11, RUST, 'left');
   });
   const toolDefs = [
@@ -1117,17 +1150,17 @@ export function drawBottomBar(ctx, state) {
     button(ctx, r, state.tool === tool ? RUST : PAPER, r.label, 15, state.tool === tool ? '#ffffff' : INK);
   }
   button(ctx, BUTTONS.almanac, PAPER, BUTTONS.almanac.label, 14);
-  text(ctx, `DAYLIGHT ${state.actions}/8`, 1001, 749, 15, INK, 'center');
+  text(ctx, `DAYLIGHT ${state.actions}/${actionsPerDay(state)}`, 1001, 749, 15, INK, 'center');
   button(ctx, BUTTONS.endDay, RUST, BUTTONS.endDay.label, 15, '#ffffff');
   const basket = Object.entries(state.harvested).reduce((s, [, n]) => s + n, 0);
-  text(ctx, `12 CROPS · 5 TERRACES · 20 PLOTS · 4 SEASONS · 28 DAYS · BASKET ${basket} · LINKS ${countComboLinks(state)} NAMED`, 24, 782, 13, INK, 'left');
-  text(ctx, state.message || '', 1254, 782, 13, RUST, 'right');
+  text(ctx, `48 CROPS · 6 PESTS · 10 TOOLS · 5 TERRACES · 40 PLOTS · ${FAIR_COUNT} FAIRS · ${CAMPAIGN_DAYS} DAYS · BASKET ${basket} · LINKS ${countComboLinks(state)} NAMED`, 24, 782, 12.5, INK, 'left');
+  text(ctx, state.message || '', 1254, 782, 12.5, RUST, 'right');
 }
 
 // ---- screens ----
 
 export function drawDayScreen(ctx, state) {
-  ctx.fillStyle = '#e9dfc8';
+  ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawHUD(ctx, state);
   drawGarden(ctx, state, false);
@@ -1149,69 +1182,115 @@ export function drawNightScreen(ctx, state) {
   panel(ctx, 12, 658, 1010, 134, PAPER);
   const r = state.lastNight;
   if (r) {
+    const lostTotal = r.terraces.reduce((s, t) => s + t.lost, 0);
     const lines = [
-      `ROOTS GREW ${r.rootGrowth} REACHES UNDERGROUND · MOISTURE SEEDED SIDEWAYS: ${r.moistureMoved} MOVED`,
+      `${r.cropsGrew} CROPS GREW · ${countRipe(state)} ARE RIPE · ${lostTotal} LOST · GROWTH GAINED ${r.growthGained} · NEWLY RIPE ${r.newlyRipe}`,
       r.newLinks.length > 0
-        ? `NEW LINKS: ${r.newLinks.map((l) => l.name).join(' · ')}`
-        : `NEW LINKS: NONE — ${r.newTouches} PLAIN ROOT TOUCHES`,
-      `GROWTH GAINED ${r.growthGained} · NEWLY RIPE ${r.newlyRipe} · COMBOS ARMED ${r.combosArmed} OF ${countBridges(state)} BRIDGES`,
-      r.brokenLink ? `THE STORM SNAPPED: ${r.brokenLink}` : (r.frostPaused > 0 ? `FROST PAUSED ${r.frostPaused} UNGUARDED CROPS` : 'THE GARDEN SLEEPS WELL'),
+        ? `NEW LINKS: ${r.newLinks.map((l) => l.name).join(' · ')} · COMBOS ARMED ${r.combosArmed} OF ${countBridges(state)} BRIDGES`
+        : `NEW LINKS: NONE — ${r.newTouches} PLAIN ROOT TOUCHES · COMBOS ARMED ${r.combosArmed} OF ${countBridges(state)} BRIDGES`,
+      `ROOTS GREW ${r.rootGrowth} REACHES UNDERGROUND · MOISTURE SEEDED SIDEWAYS: ${r.moistureMoved} MOVED`,
+      r.pestEvent ?? (r.brokenLink ? `THE STORM SNAPPED: ${r.brokenLink}` : (r.frostPaused > 0 ? `FROST PAUSED ${r.frostPaused} UNGUARDED CROPS` : 'THE GARDEN SLEEPS WELL')),
     ];
-    lines.forEach((line, i) => text(ctx, line, 26, 692 + i * 26, 16, i === 1 ? RUST : INK, 'left'));
+    if (r.pestEvent && r.brokenLink) lines[3] += ` · THE STORM SNAPPED: ${r.brokenLink}`;
+    lines.forEach((line, i) => text(ctx, line, 26, 681 + i * 19, 13.5, i === 1 ? RUST : INK, 'left'));
+    // The per-terrace lines: what each named terrace kept, grew and lost.
+    r.terraces.forEach((terrace, i) => {
+      const x = 26 + i * 198;
+      text(ctx, terrace.name, x, 764, 11.5, RUST, 'left');
+      text(ctx, `${terrace.kept} KEPT · ${terrace.grew} GREW · ${terrace.lost} LOST`, x, 779, 10.5, INK, 'left');
+    });
   }
   button(ctx, BUTTONS.dawn, RUST, BUTTONS.dawn.label, 16, '#ffffff');
   text(ctx, `PLANTED ${countPlanted(state)} · RIPE ${countRipe(state)}`, 1145, 690, 15, '#f7ecd4', 'center');
 }
 
+// Catalogue geometry, shared with the click handlers in main.js: a dense
+// grid of all 48 crops, the 12 named pairs, and the 10-tool shop.
+export function catalogueCropRect(i) {
+  const col = i % 6;
+  const row = Math.floor(i / 6);
+  return { x: 32 + col * 204, y: 132 + row * 45, w: 196, h: 40 };
+}
+export function catalogueToolRect(i) {
+  const col = i % 5;
+  const row = Math.floor(i / 5);
+  return { x: 29 + col * 246, y: 648 + row * 38, w: 238, h: 32 };
+}
+
 export function drawCatalogueScreen(ctx, state) {
-  ctx.fillStyle = '#e9dfc8';
+  ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawHUD(ctx, state);
   panel(ctx, 12, 66, 1256, 726, PAPER);
-  text(ctx, 'THE ROOTWAKE ALMANAC — EVERY CROP, EVERY ROOT LINK', 34, 96, 26, INK, 'left');
-  text(ctx, 'FIVE STAGES FOR EVERY CROP: SEED · SPROUT · LEAFING · BUDDING · MATURE — THEN RIPE, AND THE FAIR PAYS FOR IT', 34, 124, 14, RUST, 'left');
+  text(ctx, 'THE ROOTWAKE ALMANAC — 48 CROPS, 240 DRAWN STAGES', 34, 94, 25, INK, 'left');
+  text(ctx, 'FIVE STAGES FOR EVERY CROP: SEED · SPROUT · LEAFING · BUDDING · MATURE — RIPE IN 2 TO 16 DAYS · CLICK A CROP TO CARRY ITS SEED', 34, 119, 13, RUST, 'left');
   CROPS.forEach((crop, i) => {
-    const col = Math.floor(i / 6);
-    const row = i % 6;
-    const x = 34 + col * 616;
-    const y = 146 + row * 62;
-    ctx.fillStyle = row % 2 === 0 ? '#fdf6e3' : PAPER_DARK;
-    ctx.fillRect(x, y, 596, 54);
-    ctx.strokeStyle = 'rgba(42,33,24,0.4)';
+    const r = catalogueCropRect(i);
+    const selected = state.seedId === crop.id;
+    ctx.fillStyle = selected ? '#f3d9a4' : (Math.floor(i / 6) % 2 === 0 ? '#fdf6e3' : PAPER_DARK);
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = selected ? RUST : 'rgba(42,33,24,0.4)';
+    ctx.lineWidth = selected ? 3 : 1;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = crop.colour;
+    ctx.fillRect(r.x + 5, r.y + 10, 11, 20);
+    ctx.strokeStyle = crop.dark;
     ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, 596, 54);
-    drawPlantIcon(ctx, crop, x + 30, y + 27);
-    text(ctx, crop.name.toUpperCase(), x + 62, y + 18, 16, INK, 'left');
+    ctx.strokeRect(r.x + 5, r.y + 10, 11, 20);
+    text(ctx, crop.name.toUpperCase(), r.x + 22, r.y + 13, 11.5, INK, 'left');
     for (let s = 0; s < 5; s++) {
       ctx.beginPath();
-      ctx.arc(x + 70 + s * 16, y + 40, 5, 0, Math.PI * 2);
+      ctx.arc(r.x + 168 + s * 4.4, r.y + 12, 1.9, 0, Math.PI * 2);
       ctx.fillStyle = crop.dark;
       ctx.fill();
     }
-    text(ctx, '5 STAGES', x + 160, y + 40, 11, INK, 'left');
-    text(ctx, `RIPE IN ${crop.ripeDays} DAYS`, x + 580, y + 18, 14, INK, 'right');
-    text(ctx, `SEED ${crop.seed}p · SELLS ${crop.sell}p`, x + 580, y + 40, 14, RUST, 'right');
+    text(ctx, `${crop.seed}p · SELL ${crop.sell}p · ${crop.ripeDays}D · ${crop.pref}${crop.climber ? ' · CLIMBS' : ''}`, r.x + 22, r.y + 30, 9.5, RUST, 'left');
   });
-  const ly = 146 + 6 * 62 + 12;
-  text(ctx, 'NAMED ROOT LINKS — PLANT THE PAIR SIDE BY SIDE AND LET THE ROOTS MEET', 34, ly + 8, 17, INK, 'left');
+  text(ctx, 'NAMED ROOT LINKS — PLANT THE PAIR SIDE BY SIDE AND LET THE ROOTS MEET', 34, 508, 15, INK, 'left');
   LINK_PAIRS.forEach((pair, i) => {
     const col = Math.floor(i / 4);
     const row = i % 4;
-    const x = 34 + col * 616;
-    const y = ly + 30 + row * 40;
+    const x = 34 + col * 408;
+    const y = 532 + row * 24;
     const a = CROP_BY_ID[pair.a];
     const b = CROP_BY_ID[pair.b];
     ctx.fillStyle = a.colour;
-    ctx.fillRect(x, y - 9, 14, 18);
+    ctx.fillRect(x, y - 7, 11, 14);
     ctx.strokeStyle = a.dark;
-    ctx.strokeRect(x, y - 9, 14, 18);
+    ctx.strokeRect(x, y - 7, 11, 14);
     ctx.fillStyle = b.colour;
-    ctx.fillRect(x + 18, y - 9, 14, 18);
+    ctx.fillRect(x + 14, y - 7, 11, 14);
     ctx.strokeStyle = b.dark;
-    ctx.strokeRect(x + 18, y - 9, 14, 18);
-    text(ctx, pair.name, x + 44, y, 14, RUST, 'left');
-    text(ctx, `${a.name} + ${b.name} — ${pair.note}`, x + 196, y, 13, INK, 'left');
+    ctx.strokeRect(x + 14, y - 7, 11, 14);
+    text(ctx, pair.name, x + 32, y, 12, RUST, 'left');
+    text(ctx, `${a.name.split(' ')[1]} + ${b.name.split(' ')[1]} +${pair.bonusPct}%`, x + 158, y, 10.5, INK, 'left');
   });
+  text(ctx, 'GARDEN TOOLS — CLICK TO BUY · AN OWNED TOOL WORKS EVERY NIGHT OF THE CAMPAIGN', 34, 634, 15, INK, 'left');
+  TOOLS.forEach((tool, i) => {
+    const r = catalogueToolRect(i);
+    const owned = ownsTool(state, tool.id);
+    ctx.fillStyle = owned ? '#f3d9a4' : '#fdf6e3';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = owned ? RUST : 'rgba(42,33,24,0.4)';
+    ctx.lineWidth = owned ? 2.5 : 1;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = owned ? '#e8a33d' : PAPER_DARK;
+    ctx.fillRect(r.x + 5, r.y + 6, 20, 20);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(r.x + 5, r.y + 6, 20, 20);
+    text(ctx, tool.glyph, r.x + 15, r.y + 17, 12, INK, 'center');
+    text(ctx, tool.name, r.x + 32, r.y + 12, 11.5, INK, 'left');
+    text(ctx, owned ? 'OWNED' : `${tool.price}p`, r.x + r.w - 7, r.y + 12, 11.5, RUST, 'right');
+    text(ctx, tool.effect, r.x + 32, r.y + 25, 8.5, INK, 'left');
+  });
+  if (state.message) text(ctx, state.message.toUpperCase(), 34, 738, 12.5, RUST, 'left');
+  const daysLeft = DAYS_PER_SEASON - state.dayInSeason + 1;
+  const sow = CROPS.filter((crop) => crop.ripeDays <= daysLeft).sort((a, b) => b.sell - a.sell)[0];
+  if (sow) {
+    text(ctx, `SOW NOW — ${sow.name.toUpperCase()}: RIPE BY ${SEASONS[state.seasonIndex]} DAY 7, SEED ${sow.seed}p`, 34, 762, 13.5, INK, 'left');
+  }
+  text(ctx, `${state.money}p IN HAND`, 1008, 762, 14, RUST, 'right');
   button(ctx, BUTTONS.back, RUST, BUTTONS.back.label, 15, '#ffffff');
 }
 
@@ -1264,8 +1343,43 @@ function drawPlantIcon(ctx, crop, cx, cy) {
   }
 }
 
+const ORDINALS = ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH'];
+
+// One rosette: scalloped petals, a lettered heart, two ribbon tails. The
+// colour carries the place — rust-red for a win, slate blue for second,
+// bronze for third.
+function drawRosette(ctx, cx, cy, colour, letter) {
+  ctx.fillStyle = colour;
+  for (let p = 0; p < 8; p++) {
+    const a = (p / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * 8, cy + Math.sin(a) * 8, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(cx - 7, cy + 10);
+  ctx.lineTo(cx - 1, cy + 10);
+  ctx.lineTo(cx - 4, cy + 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx + 1, cy + 10);
+  ctx.lineTo(cx + 7, cy + 10);
+  ctx.lineTo(cx + 4, cy + 22);
+  ctx.closePath();
+  ctx.fill();
+  text(ctx, letter, cx, cy + 1, 12, '#ffffff', 'center');
+}
+
 export function drawFairScreen(ctx, state) {
-  ctx.fillStyle = '#e9dfc8';
+  ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawHUD(ctx, state);
   for (let i = 0; i < 16; i++) {
@@ -1278,63 +1392,136 @@ export function drawFairScreen(ctx, state) {
     ctx.closePath();
     ctx.fill();
   }
-  panel(ctx, 190, 116, 900, 520, PAPER);
+  panel(ctx, 90, 104, 1100, 556, PAPER);
   const fair = state.lastFair;
-  text(ctx, `${fair.season} FAIR — DAY ${globalDay(state)} OF 28`, 640, 152, 30, INK, 'center');
-  text(ctx, 'THE JUDGES WALK THE TERRACES AND COUNT WHAT THE ROOTS DID', 640, 184, 15, RUST, 'center');
-  let y = 236;
-  let running = 0;
-  for (const line of fair.lines) {
-    running += line.points;
-    text(ctx, line.label, 250, y, 19, INK, 'left');
-    text(ctx, `${line.points}`, 900, y, 19, INK, 'right');
-    text(ctx, `= ${running}`, 1030, y, 19, RUST, 'right');
-    y += 44;
-  }
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(250, y - 16);
-  ctx.lineTo(1030, y - 16);
-  ctx.stroke();
-  text(ctx, 'TOTAL FAIR POINTS', 250, y + 12, 22, INK, 'left');
-  text(ctx, `${fair.points}`, 1030, y + 12, 26, RUST, 'right');
+  text(ctx, fair.name, 640, 138, 33, INK, 'center');
+  text(ctx, `${fair.season} OF YEAR ${fair.year} · DAY ${globalDay(state)} OF ${CAMPAIGN_DAYS} · THE JUDGES WALK THE TERRACES AND COUNT WHAT THE ROOTS DID`, 640, 168, 13, RUST, 'center');
+  // The grade seal, top right of the panel.
   ctx.fillStyle = 'rgba(42,33,24,0.25)';
   ctx.beginPath();
-  ctx.arc(643, 505, 58, 0, Math.PI * 2);
+  ctx.arc(1131, 153, 35, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = RUST;
   ctx.beginPath();
-  ctx.arc(640, 500, 58, 0, Math.PI * 2);
+  ctx.arc(1128, 150, 35, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.stroke();
-  text(ctx, fair.grade, 640, 502, 64, '#ffffff', 'center');
-  text(ctx, 'FAIR GRADE', 640, 580, 15, INK, 'center');
-  const standing = state.fairs.length > 1
-    ? `FAIRS SO FAR: ${state.fairs.map((f) => `${f.season} ${f.grade} (${f.points})`).join(' · ')}`
-    : 'FIRST FAIR OF THE CAMPAIGN';
-  text(ctx, standing, 640, 612, 14, INK, 'center');
+  text(ctx, fair.grade, 1128, 152, 38, '#ffffff', 'center');
+  text(ctx, 'FAIR GRADE', 1128, 200, 10.5, INK, 'center');
+  text(ctx, `${fair.points} POINTS OF ${fair.requirement} NEEDED`, 640, 202, 21, INK, 'center');
+  text(ctx, `${fair.bonusNames[0].toUpperCase()} AND ${fair.bonusNames[1].toUpperCase()} TRIPLED`, 640, 228, 14.5, RUST, 'center');
+  // The score lines, with their running totals.
+  let y = 268;
+  let running = 0;
+  for (const line of fair.lines) {
+    running += line.points;
+    text(ctx, line.label, 130, y, 15, INK, 'left');
+    text(ctx, `${line.points}`, 606, y, 15, INK, 'right');
+    text(ctx, `= ${running}`, 690, y, 15, RUST, 'right');
+    y += 33;
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(130, y - 12);
+  ctx.lineTo(690, y - 12);
+  ctx.stroke();
+  text(ctx, 'TOTAL FAIR POINTS', 130, y + 12, 18, INK, 'left');
+  text(ctx, `${fair.points}`, 690, y + 12, 21, RUST, 'right');
+  if (state.fairGoalLine) text(ctx, state.fairGoalLine, 130, y + 44, 13.5, RUST, 'left');
+  const classes = showClasses(fair);
+  const won = classes.filter((c) => c.won);
+  text(ctx, `${won.length} OF 6 SHOW CLASSES WON`, 130, y + 70, 12.5, INK, 'left');
+  if (won.length > 0) text(ctx, won.map((c) => c.name).join(' · '), 130, y + 90, 12, RUST, 'left');
+  // The show tent: the six rivals and YOU, on the same morning's numbers.
+  ctx.fillStyle = '#fdf6e3';
+  ctx.fillRect(724, 246, 426, 224);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(724, 246, 426, 224);
+  text(ctx, `THE SHOW TENT: ${ORDINALS[fair.place - 1]} OF 7`, 937, 268, 16, RUST, 'center');
+  fair.table.forEach((row, i) => {
+    const ry = 296 + i * 25;
+    if (row.you) {
+      ctx.fillStyle = '#f3d9a4';
+      ctx.fillRect(730, ry - 11, 414, 22);
+    }
+    text(ctx, `${i + 1}${ORDINALS[i].slice(-2)}`, 742, ry, 13, row.you ? RUST : INK, 'left');
+    text(ctx, row.name, 786, ry, 13.5, row.you ? RUST : INK, 'left');
+    text(ctx, `${row.points}`, 1136, ry, 13.5, row.you ? RUST : INK, 'right');
+  });
+  const nextIdx = fair.fairIdx + 1;
+  if (nextIdx < FAIR_COUNT) {
+    const nb = fairBonusCrops(nextIdx);
+    text(ctx, `NEXT: THE ${fairName(nextIdx)} NEEDS ${fairRequirement(nextIdx)},`, 724, 492, 12, INK, 'left');
+    text(ctx, `PAYS TRIPLE FOR ${nb[0].name.toUpperCase()} AND ${nb[1].name.toUpperCase()}`, 724, 510, 12, INK, 'left');
+  } else {
+    text(ctx, 'THE LAST FAIR OF THE SIX YEARS — THE YEAR OF ROOTS IS COMPLETE', 724, 492, 12, INK, 'left');
+  }
+  // The rosette strip: six years of fairs, a rosette for every top-three
+  // finish, a cross for every last place, pale cells for fairs to come.
+  const byIdx = Object.fromEntries(state.fairs.map((f) => [f.fairIdx, f]));
+  for (let yr = 0; yr < 6; yr++) {
+    const gx = 130 + yr * 172;
+    text(ctx, `YEAR ${yr + 1}`, gx + 68, 566, 10.5, INK, 'center');
+    for (let sIdx = 0; sIdx < 4; sIdx++) {
+      const fIdx = yr * 4 + sIdx;
+      const cx = gx + 18 + sIdx * 34;
+      const cy = 592;
+      const record = byIdx[fIdx];
+      if (!record) {
+        ctx.strokeStyle = 'rgba(42,33,24,0.3)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(cx - 13, cy - 13, 26, 26);
+      } else if (record.place === 1) {
+        drawRosette(ctx, cx, cy, RUST, '1');
+      } else if (record.place === 2) {
+        drawRosette(ctx, cx, cy, '#5a6fb0', '2');
+      } else if (record.place === 3) {
+        drawRosette(ctx, cx, cy, '#b06a2c', '3');
+      } else if (record.place === 7) {
+        ctx.strokeStyle = RUST;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, cy - 8);
+        ctx.lineTo(cx + 8, cy + 8);
+        ctx.moveTo(cx + 8, cy - 8);
+        ctx.lineTo(cx - 8, cy + 8);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = PAPER_DARK;
+        ctx.fillRect(cx - 13, cy - 13, 26, 26);
+        ctx.strokeStyle = 'rgba(42,33,24,0.4)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(cx - 13, cy - 13, 26, 26);
+        text(ctx, `${record.place}`, cx, cy + 1, 12, INK, 'center');
+      }
+    }
+  }
+  const rosettes = state.fairs.filter((f) => f.rosette).length;
+  text(ctx, `SIX YEARS, ${FAIR_COUNT} FAIRS, ${rosettes} ROSETTES WON`, 640, 636, 13, INK, 'center');
   button(ctx, BUTTONS.fairNext, RUST, BUTTONS.fairNext.label, 17, '#ffffff');
-  if (state.fairGoalLine) text(ctx, state.fairGoalLine, 640, 742, 17, RUST, 'center');
+  text(ctx, fair.quote, 640, 762, 13.5, INK, 'center');
 }
 
 export function drawTitleScreen(ctx, state) {
-  ctx.fillStyle = '#e9dfc8';
+  ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawGardenBackdrop(ctx, state);
-  panel(ctx, 240, 120, 800, 400, PAPER);
-  text(ctx, 'ROOTWAKE', 640, 190, 84, INK, 'center');
-  text(ctx, 'THE GARDEN THAT GROWS UNDERGROUND', 640, 246, 22, RUST, 'center');
+  panel(ctx, 240, 110, 800, 440, PAPER);
+  text(ctx, 'ROOTWAKE', 640, 182, 92, INK, 'center');
+  text(ctx, 'THE GARDEN THAT GROWS UNDERGROUND', 640, 240, 22, RUST, 'center');
   const lines = [
-    '12 CROPS · 5 TERRACES · 20 PLOTS · 4 SEASONS · 28 DAYS',
+    '48 CROPS · 5 TERRACES · 40 PLOTS · 6 YEARS · 168 DAYS',
     'BY DAY: PLANT, WATER, PRUNE AND HARVEST — 8 DAYLIGHT ACTIONS',
     'BY NIGHT: ROOTS REACH FOR MOISTURE AND LINK NEIGHBOURS',
-    '8 NAMED LINKS PAY COMBO BONUSES AT HARVEST AND AT THE FAIRS',
-    'A FAIR ENDS EVERY SEASON — GRADES D TO S. FEED THE ROOTS.',
+    '12 NAMED LINKS PAY COMBO BONUSES AT HARVEST AND AT THE FAIRS',
+    '24 FAIRS AGAINST 6 RIVAL GARDENERS — GRADES D TO S',
+    '6 PESTS STIR AFTER DARK · 10 TOOLS IN THE ALMANAC SHOP',
   ];
-  lines.forEach((line, i) => text(ctx, line, 640, 306 + i * 36, 18, INK, 'center'));
+  lines.forEach((line, i) => text(ctx, line, 640, 296 + i * 34, 17.5, INK, 'center'));
   button(ctx, BUTTONS.start, RUST, BUTTONS.start.label, 19, '#ffffff');
   text(ctx, 'CLICK PLOTS TO WORK THEM · KEYS 1-4 PICK A TOOL · SPACE ENDS THE DAY', 640, 742, 15, INK, 'center');
 }
@@ -1358,23 +1545,30 @@ function drawGardenBackdrop(ctx, state) {
 }
 
 export function drawEndScreen(ctx, state) {
-  ctx.fillStyle = '#e9dfc8';
+  ctx.fillStyle = '#f2e3c2';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawHUD(ctx, state);
   panel(ctx, 240, 96, 800, 540, PAPER);
-  text(ctx, 'THE YEAR OF ROOTS IS DONE', 640, 146, 34, INK, 'center');
+  text(ctx, 'THE SIX YEARS OF ROOTS ARE DONE', 640, 146, 32, INK, 'center');
   const sold = Object.values(state.harvested).reduce((s, n) => s + n, 0);
+  const rosettes = state.fairs.filter((f) => f.rosette).length;
   const rows = [
     `HARVEST SOLD: ${sold} CROPS FOR ${state.totalEarned}p`,
     `ROOT LINKS FORMED: ${state.linksFormedTotal} NAMED COMBOS`,
     `MONEY IN HAND: ${state.money}p`,
-    `FAIRS: ${state.fairs.map((f) => `${f.season} ${f.grade} (${f.points})`).join(' · ')}`,
+    `ROSETTES WON: ${rosettes} OF ${FAIR_COUNT} FAIRS`,
   ];
-  rows.forEach((row, i) => text(ctx, row, 640, 226 + i * 44, 20, INK, 'center'));
+  for (let yr = 0; yr < 6; yr++) {
+    const yearFairs = state.fairs.filter((f) => Math.floor(f.fairIdx / 4) === yr);
+    if (yearFairs.length > 0) {
+      rows.push(`YEAR ${yr + 1}: ${yearFairs.map((f) => `${f.season.slice(0, 3)} ${f.grade}`).join(' · ')}`);
+    }
+  }
+  rows.forEach((row, i) => text(ctx, row, 640, 206 + i * 34, 17, INK, 'center'));
   const best = state.fairs.reduce((b, f) => (f.points > (b?.points ?? -1) ? f : b), null);
-  text(ctx, best ? `BEST FAIR: ${best.season} — ${best.points} POINTS, GRADE ${best.grade}` : '', 640, 420, 18, RUST, 'center');
-  text(ctx, 'NEXT GOAL: A SEASON OF GRADE S — 400 POINTS. PLANT THE PAIRS EARLY,', 640, 486, 17, INK, 'center');
-  text(ctx, 'WATER THE DRY SIDE, AND LET NO NIGHT PASS WITHOUT A ROOT REACHING', 640, 514, 17, INK, 'center');
+  text(ctx, best ? `BEST FAIR: ${best.name} — ${best.points} POINTS, GRADE ${best.grade}` : '', 640, 566, 17, RUST, 'center');
+  text(ctx, 'NEXT GOAL: A FAIR OF GRADE S IN EVERY SEASON. PLANT THE PAIRS EARLY,', 640, 598, 15.5, INK, 'center');
+  text(ctx, 'WATER THE DRY SIDE, AND LET NO NIGHT PASS WITHOUT A ROOT REACHING', 640, 622, 15.5, INK, 'center');
   button(ctx, BUTTONS.again, RUST, BUTTONS.again.label, 17, '#ffffff');
 }
 

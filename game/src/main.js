@@ -3,11 +3,15 @@
 // season fairs, and the ?shot= states the screenshots are taken from.
 
 import {
-  ACTIONS_PER_DAY, CANS_PER_DAY, SEASONS, actHarvest, actPlant, actPrune,
-  actWater, newCampaign, nextGradeLine, pickWeather, scoreFair,
+  SEASONS, TOOLS, YEARS, actBuyTool, actHarvest, actPlant, actPrune, actWater,
+  actionsPerDay, cansPerDay, fairIndexOf, newCampaign, nextGradeLine,
+  pickPest, pickWeather, scoreFair,
 } from './garden.js';
 import { resolveNight } from './night.js';
-import { BUTTONS, VIEW_H, VIEW_W, hitPlot, hitRect, render, seedRect } from './render.js';
+import {
+  BUTTONS, SEED_PAGE_BTN, SEEDS_PER_PAGE, VIEW_H, VIEW_W, catalogueCropRect,
+  catalogueToolRect, hitPlot, hitRect, render, seedRect,
+} from './render.js';
 import { CROPS } from './crops.js';
 import { SHOT_BUILDERS } from './shots.js';
 
@@ -40,44 +44,64 @@ function endDay() {
   if (state.dayInSeason === 7) {
     state.lastFair = scoreFair(state);
     state.fairs.push(state.lastFair);
-    state.fairGoalLine = nextGradeLine(state.lastFair.points);
+    state.fairGoalLine = nextGradeLine(state.lastFair.points, fairIndexOf(state));
     state.screen = 'fair';
   } else {
     state.screen = 'night';
   }
 }
 
-// Dawn: the forecast weather becomes today's, a new one is drawn, the cans
-// refill and the daylight returns. After a fair the season turns — or, after
-// winter, the campaign ends.
+// Dawn: the forecast weather becomes today's, a new one is drawn, tonight's
+// pest is the one the beds were warned about, the cans refill and the
+// daylight returns. After a fair the season turns — after winter the year
+// turns — and after the sixth winter the campaign ends.
 function advanceDay() {
   state.weatherTodayId = state.weatherTomorrowId;
+  state.pestTonightId = state.pestTomorrowId;
   if (state.dayInSeason === 7) {
     state.seasonIndex += 1;
     state.dayInSeason = 1;
     state.seasonHarvestPence = 0;
     state.seasonCropsSold = 0;
+    state.seasonBonusExtra = 0;
+    state.seasonKindsSold = { root: 0, leafy: 0, fruit: 0, tall: 0, flower: 0 };
+    state.seasonCropSold = {};
+    state.pantry = null;
     if (state.seasonIndex >= SEASONS.length) {
-      state.seasonIndex = SEASONS.length - 1;
-      state.screen = 'end';
-      return;
+      state.seasonIndex = 0;
+      state.yearIndex += 1;
+      if (state.yearIndex >= YEARS) {
+        state.yearIndex = YEARS - 1;
+        state.seasonIndex = SEASONS.length - 1;
+        state.screen = 'end';
+        return;
+      }
     }
   } else {
     state.dayInSeason += 1;
   }
   state.weatherTomorrowId = pickWeather(state.rng, state.seasonIndex);
-  state.cans = CANS_PER_DAY;
-  state.actions = ACTIONS_PER_DAY;
+  state.pestTomorrowId = pickPest(state.rng);
+  state.cans = cansPerDay(state);
+  state.actions = actionsPerDay(state);
   state.message = '';
   state.screen = 'day';
 }
 
 function clickDay(x, y) {
-  for (let i = 0; i < CROPS.length; i++) {
+  if (hitRect(SEED_PAGE_BTN, x, y)) {
+    const pageCount = Math.ceil(CROPS.length / SEEDS_PER_PAGE);
+    state.seedPage = ((state.seedPage ?? 0) + 1) % pageCount;
+    return;
+  }
+  const page = Math.min(state.seedPage ?? 0, Math.ceil(CROPS.length / SEEDS_PER_PAGE) - 1);
+  for (let i = 0; i < SEEDS_PER_PAGE; i++) {
+    const crop = CROPS[page * SEEDS_PER_PAGE + i];
+    if (!crop) break;
     if (hitRect(seedRect(i), x, y)) {
-      state.seedId = CROPS[i].id;
+      state.seedId = crop.id;
       state.tool = 'plant';
-      state.message = `${CROPS[i].name.toUpperCase()} SEED — ${CROPS[i].seed}p, RIPE IN ${CROPS[i].ripeDays} DAYS`;
+      state.message = `${crop.name.toUpperCase()} SEED — ${crop.seed}p, RIPE IN ${crop.ripeDays} DAYS`;
       return;
     }
   }
@@ -111,7 +135,22 @@ canvas.addEventListener('click', (event) => {
       if (hitRect(BUTTONS.fairNext, x, y)) advanceDay();
       break;
     case 'catalogue':
-      if (hitRect(BUTTONS.back, x, y)) state.screen = 'day';
+      if (hitRect(BUTTONS.back, x, y)) { state.screen = 'day'; break; }
+      for (let i = 0; i < CROPS.length; i++) {
+        if (hitRect(catalogueCropRect(i), x, y)) {
+          state.seedId = CROPS[i].id;
+          state.tool = 'plant';
+          state.seedPage = Math.floor(i / SEEDS_PER_PAGE);
+          state.message = `${CROPS[i].name.toUpperCase()} SEED CARRIED — ${CROPS[i].seed}p, RIPE IN ${CROPS[i].ripeDays} DAYS`;
+          break;
+        }
+      }
+      for (let i = 0; i < TOOLS.length; i++) {
+        if (hitRect(catalogueToolRect(i), x, y)) {
+          state.message = actBuyTool(state, TOOLS[i].id).toUpperCase();
+          break;
+        }
+      }
       break;
     case 'end':
       if (hitRect(BUTTONS.again, x, y)) { state = newCampaign(seed); state.screen = 'day'; }
